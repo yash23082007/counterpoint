@@ -35,8 +35,9 @@ class WorkflowSmokeTest(unittest.TestCase):
             if json_mode:
                 rows = [
                     {"option": "Keep current role", "criterion": "Budget", "score": 4, "reasoning": "Fits the budget [1]", "sources": [1]},
-                    {"option": "Keep current role", "criterion": "Time", "score": 3, "reasoning": "Stable schedule", "sources": []},
+                    {"option": "Keep current role", "criterion": "Time", "score": True, "reasoning": "Invalid boolean score", "sources": []},
                     {"option": "Join startup", "criterion": "Budget", "score": 2, "reasoning": "Income uncertainty", "sources": []},
+                    {"option": "Join startup", "criterion": "Time", "score": "unknown", "reasoning": "No valid estimate", "sources": []},
                 ]
                 return json.dumps({"confidence": "High", "scorecard": rows, "change_triggers": []})
             if system.startswith("You are the decision framer"):
@@ -78,10 +79,38 @@ class WorkflowSmokeTest(unittest.TestCase):
             self.assertNotIn("PRIVATE_CONTEXT_SHOULD_NOT_REACH_SEARCH", observed["queries"][0])
             self.assertNotIn("Research angles", observed["queries"][0])
             self.assertEqual(len(result["scorecard"]), 4)
-            self.assertEqual(sum(row["score"] is None for row in result["scorecard"]), 1)
+            self.assertEqual(result["weighted_totals"], [
+                {
+                    "option": "Keep current role",
+                    "weighted_score": 4.0,
+                    "scored_criteria": 1,
+                    "total_criteria": 2,
+                },
+                {
+                    "option": "Join startup",
+                    "weighted_score": 2.0,
+                    "scored_criteria": 1,
+                    "total_criteria": 2,
+                },
+            ])
+            missing_scores = {
+                (row["option"], row["criterion"])
+                for row in result["scorecard"]
+                if row["score"] is None
+            }
+            self.assertEqual(missing_scores, {
+                ("Keep current role", "Time"),
+                ("Join startup", "Time"),
+            })
             self.assertEqual(result["confidence"], "Low")
             self.assertIn("OPTION-BY-CRITERION COMPARISON", observed["judge_prompt"])
             self.assertEqual(len(result["comparison_options"]), 2)
+            saved = client.get("/api/decisions")
+            self.assertEqual(saved.status_code, 200, saved.text)
+            self.assertEqual(
+                saved.json()["decisions"][0]["weighted_totals"],
+                result["weighted_totals"],
+            )
 
             blank_topic = client.post("/api/debate", json={
                 "topic": " " * 40,
@@ -121,6 +150,69 @@ class WorkflowSmokeTest(unittest.TestCase):
             "path": "/",
         })
         self.assertEqual(api.request_ip(trusted_request), "203.0.113.77")
+
+    def test_learning_review_passes_records_as_prompt_not_image(self):
+        observed = {}
+
+        async def fake_gemini(_client, prompt, image=None, _system_prompt=None):
+            observed["prompt"] = prompt
+            observed["image"] = image
+            return "Patterns\nA reported pattern."
+
+        with TestClient(api.app) as client:
+            signup = client.post("/api/auth/signup", json={
+                "email": "learning-review@example.org",
+                "password": "long-enough-learning-pass",
+            })
+            self.assertEqual(signup.status_code, 200, signup.text)
+            with api.connect_db() as db:
+                user_id = db.execute(
+                    "SELECT id FROM users WHERE email = ?",
+                    ("learning-review@example.org",),
+                ).fetchone()["id"]
+                for index in range(2):
+                    db.execute(
+                        """INSERT INTO decisions(
+                            user_id, topic, criteria_json, pro_case, con_case,
+                            verdict, sources_json, outcome_json, created_at
+                        ) VALUES (?, ?, '[]', '', '', ?, '[]', ?, ?)""",
+                        (
+                            user_id,
+                            f"Learning review decision {index}",
+                            "Recommendation",
+                            json.dumps({
+                                "choice": f"Option {index}",
+                                "notes": f"Outcome note {index}",
+                            }),
+                            index,
+                        ),
+                    )
+
+            with patch.object(api, "gemini_completion", fake_gemini):
+                response = client.post("/api/decisions/learning-review")
+
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertIsNone(observed["image"])
+        self.assertIn("USER-REPORTED DECISION RECORDS", observed["prompt"])
+        self.assertIn("Learning review decision 0", observed["prompt"])
+
+    def test_weighted_totals_use_priority_weights_and_report_coverage(self):
+        totals = api.calculate_weighted_totals(
+            ["Option A"],
+            ["Cost", "Growth", "Risk"],
+            {"Cost": 3, "Growth": 1, "Risk": 2},
+            [
+                {"option": "Option A", "criterion": "Cost", "score": 5},
+                {"option": "Option A", "criterion": "Growth", "score": 1},
+                {"option": "Option A", "criterion": "Risk", "score": None},
+            ],
+        )
+        self.assertEqual(totals, [{
+            "option": "Option A",
+            "weighted_score": 4.0,
+            "scored_criteria": 2,
+            "total_criteria": 3,
+        }])
 
 
 if __name__ == "__main__":

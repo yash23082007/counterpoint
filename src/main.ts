@@ -20,7 +20,24 @@ type DebateResult = {
   confidence?: "Low" | "Medium" | "High" | string;
   scorecard?: { option?: string; criterion: string; score: number | null; reasoning: string; sources?: number[] }[];
   change_triggers?: string[];
-  scenarios?: { weights: Record<string, number>; assumption?: string; verdict: string; created_at: number }[];
+  scenarios?: {
+    weights: Record<string, number>;
+    assumption?: string;
+    verdict: string;
+    weighted_totals?: {
+      option: string;
+      weighted_score: number | null;
+      scored_criteria: number;
+      total_criteria: number;
+    }[];
+    created_at: number;
+  }[];
+  weighted_totals?: {
+    option: string;
+    weighted_score: number | null;
+    scored_criteria: number;
+    total_criteria: number;
+  }[];
   for: string;
   against: string;
   verdict: string;
@@ -383,13 +400,20 @@ async function apiRequest<T>(url: string, init: RequestInit = {}): Promise<T> {
 async function checkDeploymentContract() {
   try {
     const contract = await apiRequest<{ options?: { maximum?: number } }>("/api/version");
-    if ((contract.options?.maximum ?? 5) < 5) {
+    const maximumOptions = contract.options?.maximum;
+    if (typeof maximumOptions !== "number") {
+      throw new Error("The API returned an invalid version contract.");
+    }
+    if (maximumOptions < 5) {
       $("#deployment-warning").textContent =
         "This deployment is outdated and currently supports only two options. The latest client supports up to five.";
       $("#deployment-warning").classList.remove("hidden");
     }
-  } catch {
-    // Older deployments do not expose /api/version; normal functionality remains available.
+  } catch (error) {
+    const reason = error instanceof Error ? ` (${error.message})` : "";
+    $("#deployment-warning").textContent =
+      `Could not verify API compatibility${reason}. This backend may be outdated; context, image analysis, and saved decision features may not work.`;
+    $("#deployment-warning").classList.remove("hidden");
   }
 }
 
@@ -449,10 +473,90 @@ function showView(view: "form" | "history") {
   if (isHistory) renderHistory();
 }
 
+function historyPreview(text: string) {
+  const plainText = text
+    .replace(/^\s*[-*_]{3,}\s*$/gm, "")
+    .replace(/^\s{0,3}#{1,6}\s*/gm, "")
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+    .replace(/\*\*(.+?)\*\*/g, "$1")
+    .replace(/__(.+?)__/g, "$1")
+    .replace(/\*(.+?)\*/g, "$1")
+    .replace(/`([^`]+)`/g, "$1")
+    .replace(/^\s*(?:[-*+]|\d+[.)])\s+/gm, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  return plainText.length > 115 ? `${plainText.slice(0, 115)}…` : plainText;
+}
+
+function calculateWeightedTotals(
+  scorecard: NonNullable<DebateResult["scorecard"]>,
+  options: string[],
+  criteria: string[],
+  weights: Record<string, number>,
+): NonNullable<DebateResult["weighted_totals"]> {
+  return options.map((option) => {
+    let weightedSum = 0;
+    let totalWeight = 0;
+    let scoredCriteria = 0;
+    for (const row of scorecard) {
+      if (
+        row.option !== option ||
+        typeof row.score !== "number" ||
+        !Number.isFinite(row.score)
+      ) {
+        continue;
+      }
+      const weight = weights[row.criterion] ?? 2;
+      weightedSum += row.score * weight;
+      totalWeight += weight;
+      scoredCriteria += 1;
+    }
+    const weightedScore = totalWeight ? weightedSum / totalWeight : null;
+    return {
+      option,
+      weighted_score:
+        weightedScore === null ? null : Number(weightedScore.toFixed(2)),
+      scored_criteria: scoredCriteria,
+      total_criteria: criteria.length,
+    };
+  });
+}
+
+function updateWeightedTotals(results: HTMLElement, result: DebateResult) {
+  const weights = Object.fromEntries(
+    Array.from(
+      results.querySelectorAll<HTMLInputElement>("[data-scenario-weight]"),
+    ).map((input) => [input.dataset.scenarioWeight!, Number(input.value)]),
+  );
+  const options = result.comparison_options ?? result.options ?? [];
+  result.weighted_totals = calculateWeightedTotals(
+    result.scorecard ?? [],
+    options,
+    result.criteria,
+    weights,
+  );
+  result.weighted_totals.forEach((total, index) => {
+    const cell = results.querySelector<HTMLElement>(
+      `[data-weighted-option="${index}"]`,
+    );
+    const score = cell?.querySelector("strong");
+    const coverage = cell?.querySelector("small");
+    if (score) {
+      score.textContent =
+        total.weighted_score === null
+          ? "No estimate"
+          : `${total.weighted_score.toFixed(2)} / 5`;
+    }
+    if (coverage) {
+      coverage.textContent = `${total.scored_criteria}/${total.total_criteria} criteria`;
+    }
+  });
+}
+
 function renderHistory() {
   const view = $("#history-view");
   const recordedOutcomes = history.filter((item) => item.outcome?.choice).length;
-  view.innerHTML = `<div class="history-header"><div><div class="eyebrow">YOUR PAST DECISIONS</div><h2>Decision history</h2><p>${history.length} saved decisions · ${recordedOutcomes} outcomes recorded</p></div><div class="history-actions">${recordedOutcomes >= 2 ? '<button class="secondary-button" id="learning-review">Review what you learned</button>' : ""}${history.length ? '<button class="clear-history" id="clear-history">Clear history</button>' : ""}</div></div>${history.length ? `<div class="history-list">${history.map((item, index) => `<button class="history-item" data-history="${index}"><span class="history-icon">✳</span><span><strong>${escapeHtml(item.topic)}</strong><small>${escapeHtml(item.verdict.slice(0, 115))}${item.verdict.length > 115 ? "…" : ""}</small>${item.outcome?.choice ? `<small class="history-outcome">Outcome: ${escapeHtml(item.outcome.choice)}</small>` : ""}</span><span class="history-arrow">→</span></button>`).join("")}</div>` : '<div class="empty-history"><span>◷</span><h3>No decisions yet</h3><p>Your completed debates will appear here.</p><button class="save-button" id="history-new">Start a decision</button></div>'}<div class="learning-review-result" id="learning-review-result"></div>`;
+  view.innerHTML = `<div class="history-header"><div><div class="eyebrow">YOUR PAST DECISIONS</div><h2>Decision history</h2><p>${history.length} saved decisions · ${recordedOutcomes} outcomes recorded</p></div><div class="history-actions">${recordedOutcomes >= 2 ? '<button class="secondary-button" id="learning-review">Review what you learned</button>' : ""}${history.length ? '<button class="clear-history" id="clear-history">Clear history</button>' : ""}</div></div>${history.length ? `<div class="history-list">${history.map((item, index) => `<button class="history-item" data-history="${index}"><span class="history-icon">✳</span><span><strong>${escapeHtml(item.topic)}</strong><small>${escapeHtml(historyPreview(item.verdict))}</small>${item.outcome?.choice ? `<small class="history-outcome">Outcome: ${escapeHtml(item.outcome.choice)}</small>` : ""}</span><span class="history-arrow">→</span></button>`).join("")}</div>` : '<div class="empty-history"><span>◷</span><h3>No decisions yet</h3><p>Your completed debates will appear here.</p><button class="save-button" id="history-new">Start a decision</button></div>'}<div class="learning-review-result" id="learning-review-result"></div>`;
   view
     .querySelector("#history-new")
     ?.addEventListener("click", () => showView("form"));
@@ -616,13 +720,32 @@ function displayResult(result: DebateResult, save = true) {
   ].join("");
   results
     .querySelector(".result-heading")
-    ?.insertAdjacentHTML("afterend", decisionNotes);
+    ?.insertAdjacentHTML(
+      "afterend",
+      `<div class="decision-notes">${decisionNotes}</div>`,
+    );
   if (result.scorecard?.length || result.change_triggers?.length || result.id) {
+    const matrixOptions =
+      result.comparison_options?.length
+        ? result.comparison_options
+        : result.options ?? [];
+    const weightedTotals =
+      result.weighted_totals ??
+      calculateWeightedTotals(
+        result.scorecard ?? [],
+        matrixOptions,
+        result.criteria,
+        result.weights ?? {},
+      );
     const scorecardHtml = result.scorecard?.length
-      ? `<section class="scorecard-panel"><div class="verdict-head"><span class="verdict-icon">◒</span><div><span class="argument-label">AI-GENERATED OPTION COMPARISONS - ROUGH FIT, NOT MEASUREMENTS</span><h3>Trade-offs by option and criterion</h3></div><span class="confidence-badge">${escapeHtml(result.confidence ?? "Medium")} confidence</span></div>${!result.options?.length ? '<p class="scorecard-note">No options were entered, so these two broad comparison paths were inferred.</p>' : ""}<div class="scorecard-list">${result.scorecard.map((item) => {
-          const score = item.score == null ? null : Math.max(0, Math.min(5, Number(item.score) || 0));
-          return `<article class="scorecard-item"><div class="scorecard-title"><strong>${escapeHtml(item.option || "Prior decision")}: ${escapeHtml(item.criterion)}</strong><span>${score == null ? "No estimate" : `${score} / 5`}</span></div>${score == null ? "" : `<div class="score-track" role="progressbar" aria-label="${escapeHtml(item.option || "Prior decision")} fit for ${escapeHtml(item.criterion)}" aria-valuemin="0" aria-valuemax="5" aria-valuenow="${score}"><i style="width:${score * 20}%"></i></div>`}<p>${formatText(item.reasoning, result.sources?.length ?? 0)}</p></article>`;
-        }).join("")}</div></section>`
+      ? `<section class="scorecard-panel"><div class="verdict-head"><span class="verdict-icon">◒</span><div><span class="argument-label">ROUGH FIT ESTIMATES · NOT MEASUREMENTS</span><h3>Options × criteria</h3><p class="scorecard-note">Weighted totals exclude missing estimates. Coverage shows how many criteria have a score; adjust priorities below to recalculate.</p></div><span class="confidence-badge">${escapeHtml(result.confidence ?? "Medium")} confidence</span></div>${!result.options?.length ? '<p class="scorecard-note">No options were entered, so these two broad comparison paths were inferred.</p>' : ""}<div class="table-scroll scorecard-table-wrap"><table class="scorecard-matrix"><thead><tr><th scope="col">Option</th>${result.criteria.map((criterion) => `<th scope="col">${escapeHtml(criterion)}</th>`).join("")}<th scope="col">Weighted total</th></tr></thead><tbody>${matrixOptions.map((option, optionIndex) => {
+          const total = weightedTotals.find((item) => item.option === option);
+          return `<tr data-score-option-index="${optionIndex}"><th scope="row">${escapeHtml(option)}</th>${result.criteria.map((criterion) => {
+            const item = result.scorecard!.find((row) => row.option === option && row.criterion === criterion);
+            const score = typeof item?.score === "number" ? Math.max(0, Math.min(5, item.score)) : null;
+            return `<td class="scorecard-matrix-cell"><span>${score === null ? "—" : `${score.toFixed(1)} / 5`}</span>${item?.reasoning ? `<details><summary>Why</summary><div>${formatText(item.reasoning, result.sources?.length ?? 0)}</div></details>` : ""}</td>`;
+          }).join("")}<td class="scorecard-weighted-total" data-weighted-option="${optionIndex}"><strong>${total?.weighted_score == null ? "No estimate" : `${total.weighted_score.toFixed(2)} / 5`}</strong><small>${total?.scored_criteria ?? 0}/${total?.total_criteria ?? result.criteria.length} criteria</small></td></tr>`;
+        }).join("")}</tbody></table></div></section>`
       : "";
     const triggersHtml = result.change_triggers?.length
       ? `<section class="change-triggers"><span class="argument-label">AI-GENERATED CHANGE TRIGGERS</span><ul>${result.change_triggers.map((trigger) => `<li>${escapeHtml(trigger)}</li>`).join("")}</ul></section>`
@@ -640,6 +763,7 @@ function displayResult(result: DebateResult, save = true) {
         if (!name) return;
         const label = results.querySelector<HTMLElement>(`[data-scenario-label="${CSS.escape(name)}"]`);
         if (label) label.textContent = input.value === "3" ? "Highest" : input.value === "1" ? "Lower" : "Normal";
+        updateWeightedTotals(results, result);
       });
     });
     results.querySelector("#run-scenario")?.addEventListener("click", async () => {
@@ -669,6 +793,25 @@ function displayResult(result: DebateResult, save = true) {
         button.disabled = false;
       }
     });
+  }
+  const backLink = results.querySelector(".back-link");
+  if (backLink) {
+    const sections = [
+      results.querySelector(".result-heading"),
+      results.querySelector(".verdict-card"),
+      results.querySelector(".decision-panels"),
+      results.querySelector(".sources-card"),
+      results.querySelector(".agent-workflow"),
+      ...Array.from(results.querySelectorAll(".evidence-note")),
+      results.querySelector(".decision-notes"),
+      results.querySelector(".outcome-card"),
+      results.querySelector(".result-actions"),
+    ].filter((section): section is HTMLElement => section instanceof HTMLElement);
+    let previous: Element = backLink;
+    for (const section of sections) {
+      previous.after(section);
+      previous = section;
+    }
   }
   $("#back-to-form").addEventListener("click", () => {
     results.classList.add("hidden");

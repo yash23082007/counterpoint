@@ -2148,3 +2148,79 @@ dialog {
 :root[data-theme="dark"] .workflow-responsibility { background:#28251e; border-color:#ba9564; color:#d6c7ad; }
 :root[data-theme="dark"] .workflow-field > b { color:#d4d1c4; }
 :root[data-theme="dark"] .workflow-uncertainty { background:#20211b; }
+:root[data-theme="dark"] .decision-card #mind-changer,
+:root[data-theme="dark"] .decision-card #decision-context {
+  background: #13140f;
+  border-color: #414238;
+  color: var(--ink);
+}
+:root[data-theme="dark"] .option-comparison,
+:root[data-theme="dark"] .mind-changer-note,
+:root[data-theme="dark"] .evidence-note {
+  background: #20211b;
+  border-color: #373b32;
+  color: var(--muted);
+}
+:root[data-theme="dark"] .option-comparison > div span,
+:root[data-theme="dark"] .mind-changer-note strong,
+:root[data-theme="dark"] .evidence-note strong {
+  color: var(--ink);
+}
+:root[data-theme="dark"] .mind-changer-note p,
+:root[data-theme="dark"] .evidence-note p {
+  color: var(--muted);
+}
+:root[data-theme="dark"] .inline-citation {
+  color: var(--green);
+}
+.scorecard-table-wrap {
+  overflow-x: auto;
+}
+.scorecard-matrix {
+  width: 100%;
+  min-width: max-content;
+  border-collapse: collapse;
+}
+.scorecard-matrix th,
+.scorecard-matrix td {
+  min-width: 92px;
+  padding: 9px 10px;
+  text-align: center;
+  vertical-align: top;
+}
+.scorecard-matrix th:first-child {
+  min-width: 150px;
+  text-align: left;
+}
+.scorecard-matrix-cell details {
+  margin-top: 5px;
+  text-align: left;
+}
+.scorecard-matrix-cell summary {
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 10px;
+}
+.scorecard-matrix-cell details > div {
+  min-width: 160px;
+  max-width: 260px;
+  padding: 6px 0;
+  text-align: left;
+  white-space: normal;
+}
+.scorecard-weighted-total strong,
+.scorecard-weighted-total small {
+  display: block;
+}
+.scorecard-weighted-total strong {
+  color: #52755a;
+  white-space: nowrap;
+}
+.scorecard-weighted-total small {
+  margin-top: 3px;
+  color: var(--muted);
+  font-size: 9px;
+}
+:root[data-theme="dark"] .scorecard-weighted-total strong {
+  color: var(--green);
+}

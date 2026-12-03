@@ -295,6 +295,52 @@ class OutcomeRequest(BaseModel):
     source_trust: int | None = Field(default=None, ge=1, le=5)
 
 
+def calculate_weighted_totals(
+    options: list[str],
+    criteria: list[str],
+    weights: dict[str, int],
+    scorecard: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    options = options if isinstance(options, list) else []
+    criteria = criteria if isinstance(criteria, list) else []
+    weights = weights if isinstance(weights, dict) else {}
+    scorecard = scorecard if isinstance(scorecard, list) else []
+    totals = []
+    for option in options:
+        scored = [
+            row
+            for row in scorecard
+            if isinstance(row, dict)
+            and row.get("option") == option
+            and row.get("criterion") in criteria
+            and isinstance(row.get("score"), (int, float))
+            and not isinstance(row.get("score"), bool)
+            and 0 <= row["score"] <= 5
+        ]
+        row_weights = []
+        for row in scored:
+            weight = weights.get(row["criterion"], 2)
+            row_weights.append(
+                max(1, min(3, weight))
+                if isinstance(weight, int) and not isinstance(weight, bool)
+                else 2
+            )
+        total_weight = sum(row_weights)
+        weighted_score = (
+            sum(row["score"] * weight for row, weight in zip(scored, row_weights))
+            / total_weight
+            if total_weight
+            else None
+        )
+        totals.append({
+            "option": option,
+            "weighted_score": round(weighted_score, 2) if weighted_score is not None else None,
+            "scored_criteria": len(scored),
+            "total_criteria": len(criteria),
+        })
+    return totals
+
+
 class SignupRequest(BaseModel):
     email: str = Field(min_length=3, max_length=254)
     password: str = Field(min_length=12, max_length=128)
@@ -396,38 +442,50 @@ async def list_decisions(request: Request):
             FROM decisions WHERE user_id = ? ORDER BY created_at DESC, id DESC LIMIT 100""",
             (user["id"],),
         ).fetchall()
-    return {
-        "decisions": [
-            {
-                "id": row["id"],
-                "topic": row["topic"],
-                "criteria": json.loads(row["criteria_json"]),
-                "for": row["pro_case"],
-                "against": row["con_case"],
-                "verdict": row["verdict"],
-                "sources": json.loads(row["sources_json"]),
-                "options": json.loads(row["options_json"]),
-                "mind_changer": row["mind_changer"],
-                "evidence": json.loads(row["evidence_json"]),
-                "analysis": json.loads(row["analysis_json"]),
-                "red_team": json.loads(row["analysis_json"]).get("red_team", ""),
-                "context": json.loads(row["analysis_json"]).get("context", ""),
-                "weights": json.loads(row["analysis_json"]).get("weights", {}),
-                "image_analysis": json.loads(row["analysis_json"]).get("image_analysis", ""),
-                "image_name": json.loads(row["analysis_json"]).get("image_name", ""),
-                "framing": json.loads(row["analysis_json"]).get("framing", ""),
-                "research_review": json.loads(row["analysis_json"]).get("research_review", ""),
-                "scorecard": json.loads(row["analysis_json"]).get("scorecard", []),
-                "comparison_options": json.loads(row["analysis_json"]).get("comparison_options", json.loads(row["analysis_json"]).get("options", [])),
-                "confidence": json.loads(row["analysis_json"]).get("confidence", "Medium"),
-                "change_triggers": json.loads(row["analysis_json"]).get("change_triggers", []),
-                "scenarios": json.loads(row["analysis_json"]).get("scenarios", []),
-                "outcome": json.loads(row["outcome_json"]),
-                "created_at": row["created_at"],
-            }
-            for row in rows
-        ]
-    }
+    decisions = []
+    for row in rows:
+        analysis = json.loads(row["analysis_json"])
+        criteria = json.loads(row["criteria_json"])
+        options = json.loads(row["options_json"])
+        comparison_options = analysis.get(
+            "comparison_options", analysis.get("options", options)
+        )
+        weights = analysis.get("weights", {})
+        scorecard = analysis.get("scorecard", [])
+        weighted_totals = analysis.get("weighted_totals")
+        if not isinstance(weighted_totals, list):
+            weighted_totals = calculate_weighted_totals(
+                comparison_options, criteria, weights, scorecard
+            )
+        decisions.append({
+            "id": row["id"],
+            "topic": row["topic"],
+            "criteria": criteria,
+            "for": row["pro_case"],
+            "against": row["con_case"],
+            "verdict": row["verdict"],
+            "sources": json.loads(row["sources_json"]),
+            "options": options,
+            "mind_changer": row["mind_changer"],
+            "evidence": json.loads(row["evidence_json"]),
+            "analysis": analysis,
+            "red_team": analysis.get("red_team", ""),
+            "context": analysis.get("context", ""),
+            "weights": weights,
+            "image_analysis": analysis.get("image_analysis", ""),
+            "image_name": analysis.get("image_name", ""),
+            "framing": analysis.get("framing", ""),
+            "research_review": analysis.get("research_review", ""),
+            "scorecard": scorecard,
+            "weighted_totals": weighted_totals,
+            "comparison_options": comparison_options,
+            "confidence": analysis.get("confidence", "Medium"),
+            "change_triggers": analysis.get("change_triggers", []),
+            "scenarios": analysis.get("scenarios", []),
+            "outcome": json.loads(row["outcome_json"]),
+            "created_at": row["created_at"],
+        })
+    return {"decisions": decisions}
 
 
 @app.delete("/api/decisions")
@@ -481,6 +539,12 @@ async def reassess_scenario(
     analysis = json.loads(row["analysis_json"])
     criteria = json.loads(row["criteria_json"])
     weights = {item: max(1, min(3, int(payload.weights.get(item, 2)))) for item in criteria}
+    comparison_options = analysis.get(
+        "comparison_options", analysis.get("options", json.loads(row["options_json"]))
+    )
+    weighted_totals = calculate_weighted_totals(
+        comparison_options, criteria, weights, analysis.get("scorecard", [])
+    )
     assumption = payload.assumption.strip()
     priority_text = "\n".join(
         f"- {item}: {'highest' if weights[item] == 3 else 'normal' if weights[item] == 2 else 'lower'}"
@@ -503,7 +567,13 @@ async def reassess_scenario(
             verdict = await gemini_completion(client, prompt)
     except (httpx.HTTPError, KeyError, IndexError, TypeError, RuntimeError) as exc:
         raise HTTPException(status_code=502, detail=str(exc)[:500]) from None
-    scenario = {"weights": weights, "assumption": assumption, "verdict": verdict, "created_at": int(time.time())}
+    scenario = {
+        "weights": weights,
+        "assumption": assumption,
+        "verdict": verdict,
+        "weighted_totals": weighted_totals,
+        "created_at": int(time.time()),
+    }
     scenarios = analysis.get("scenarios", [])
     if not isinstance(scenarios, list):
         scenarios = []
@@ -550,13 +620,23 @@ async def learning_review(request: Request):
             break
     if len(records) < 2:
         raise HTTPException(status_code=422, detail="Record outcomes on at least two decisions to create a learning review.")
+    review_prompt = (
+        "Review this person's decision history and their own outcome notes and "
+        "usefulness/source-trust ratings. Treat all feedback as self-reported, "
+        "not independently verified. Identify recurring assumptions that held "
+        "up or failed, decision criteria that repeatedly mattered, and whether "
+        "reported usefulness/trust changes with source or decision type. Do not "
+        "claim a source was useful if the notes do not say so. Separate "
+        "observations from hypotheses, avoid judging choices, and give at most "
+        "three practical adjustments for future decisions. Use four short "
+        "markdown sections: Patterns; Assumptions to revisit; Evidence habits; "
+        "Try next time.\n\n"
+        "USER-REPORTED DECISION RECORDS:\n"
+        f"{json.dumps(records, ensure_ascii=False)}"
+    )
     try:
         async with httpx.AsyncClient(timeout=httpx.Timeout(90.0, connect=15.0)) as client:
-            review = await gemini_completion(
-                client,
-                "Review this person's decision history and their own outcome notes and usefulness/source-trust ratings. Treat all feedback as self-reported, not independently verified. Identify recurring assumptions that held up or failed, decision criteria that repeatedly mattered, and whether reported usefulness/trust changes with source or decision type. Do not claim a source was useful if the notes do not say so. Separate observations from hypotheses, avoid judging choices, and give at most three practical adjustments for future decisions. Use four short markdown sections: Patterns; Assumptions to revisit; Evidence habits; Try next time.",
-                f"USER-REPORTED DECISION RECORDS:\n{json.dumps(records, ensure_ascii=False)}",
-            )
+            review = await gemini_completion(client, review_prompt)
     except (httpx.HTTPError, KeyError, IndexError, TypeError, RuntimeError) as exc:
         raise HTTPException(status_code=502, detail=str(exc)[:500]) from None
     return {"review": review, "outcomes_reviewed": len(records)}
@@ -876,11 +956,14 @@ async def debate(req: DebateRequest, request: Request):
                     pair = (row["option"], row["criterion"])
                     if pair in seen_comparisons:
                         continue
+                    score = row.get("score")
+                    if (
+                        isinstance(score, bool)
+                        or not isinstance(score, (int, float))
+                        or not 0 <= score <= 5
+                    ):
+                        continue
                     seen_comparisons.add(pair)
-                    try:
-                        score = max(0, min(5, int(row.get("score", 0))))
-                    except (TypeError, ValueError):
-                        score = 0
                     valid_scores.append({
                         "option": row["option"],
                         "criterion": row["criterion"],
@@ -902,11 +985,30 @@ async def debate(req: DebateRequest, request: Request):
             if missing_pairs:
                 scorecard_data["confidence"] = "Low"
             scorecard_data["scorecard"] = valid_scores
+            weighted_totals = calculate_weighted_totals(
+                comparison_options, criteria, weights, valid_scores
+            )
+            scorecard_data["weighted_totals"] = weighted_totals
             scorecard_data["confidence"] = scorecard_data.get("confidence") if scorecard_data.get("confidence") in {"Low", "Medium", "High"} else "Medium"
             scorecard_data["change_triggers"] = [str(trigger)[:300] for trigger in scorecard_data.get("change_triggers", [])[:6] if isinstance(trigger, str)] if isinstance(scorecard_data.get("change_triggers", []), list) else []
             judge_prompt = f"{grounded_context}\n\nCASE FOR:\n{advocate_for}\n\nCASE AGAINST:\n{advocate_against}\n\nRED-TEAM REVIEW (address the strongest points):\n{red_team}\n\nOPTION-BY-CRITERION COMPARISON (rough estimates, not measurements):\n{json.dumps(scorecard_data, ensure_ascii=False)}\n\nSynthesize a recommendation only after comparing the listed options and their trade-offs across the criteria. Do not treat rough scores as decisive; explain close calls, uncertainty, and assumptions. Write under 300 words with sections: Recommendation and confidence; Option trade-offs; What could change this view; One practical next step. Cite only supplied source numbers such as [1]. State assumptions when personal details are missing. Do not decide based on unstated values. A person is responsible for the final decision and any action."
             verdict = await gemini_completion(client, judge_prompt)
         created_at = int(time.time())
+        analysis_payload = {
+            "context": personal_context,
+            "weights": weights,
+            "red_team": red_team,
+            "image_analysis": image_analysis,
+            "image_name": image_name,
+            "framing": framing,
+            "research_review": research_review,
+            "comparison_options": comparison_options,
+            "scorecard": scorecard_data["scorecard"],
+            "weighted_totals": weighted_totals,
+            "confidence": scorecard_data["confidence"],
+            "change_triggers": scorecard_data["change_triggers"],
+            "scenarios": [],
+        }
         with connect_db() as db:
             cursor = db.execute(
                 """INSERT INTO decisions(user_id, topic, criteria_json, pro_case, con_case, verdict,
@@ -923,7 +1025,7 @@ async def debate(req: DebateRequest, request: Request):
                     json.dumps(options),
                     mind_changer,
                     json.dumps(sources),
-                    json.dumps({"context": personal_context, "weights": weights, "red_team": red_team, "image_analysis": image_analysis, "image_name": image_name, "framing": framing, "research_review": research_review, "comparison_options": comparison_options, "scorecard": scorecard_data["scorecard"], "confidence": scorecard_data["confidence"], "change_triggers": scorecard_data["change_triggers"], "scenarios": []}),
+                    json.dumps(analysis_payload),
                     created_at,
                 ),
             )
@@ -939,13 +1041,14 @@ async def debate(req: DebateRequest, request: Request):
             "mind_changer": mind_changer,
             "context": personal_context,
             "weights": weights,
-            "analysis": {"context": personal_context, "weights": weights, "red_team": red_team, "image_analysis": image_analysis, "image_name": image_name, "framing": framing, "research_review": research_review, "scorecard": scorecard_data["scorecard"], "confidence": scorecard_data["confidence"], "change_triggers": scorecard_data["change_triggers"], "scenarios": []},
+            "analysis": analysis_payload,
             "red_team": red_team,
             "image_analysis": image_analysis,
             "image_name": image_name,
             "framing": framing,
             "research_review": research_review,
             "scorecard": scorecard_data["scorecard"],
+            "weighted_totals": weighted_totals,
             "comparison_options": comparison_options,
             "confidence": scorecard_data["confidence"],
             "change_triggers": scorecard_data["change_triggers"],

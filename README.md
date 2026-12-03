@@ -1,34 +1,20 @@
-# Counterpoint — Evidence-Led Decision Intelligence
+# Counterpoint
 
-> A full-stack AI decision workspace that turns an ambiguous choice into a structured, evidence-backed decision brief.
+Turn complex choices into clear, evidence-led decisions.
+Research options, challenge assumptions, weigh trade-offs, and learn from outcomes in one AI-assisted workspace.
+
+**Live demo:** [counterpoint-orpin.vercel.app](https://counterpoint-orpin.vercel.app/)
+
+<!-- Add the demo GIF and sample brief image at the paths below. -->
+
+![Counterpoint demo GIF](docs/images/demo.gif)
+
+![Sample decision brief](docs/images/sample-brief.png)
+
+[![CI](https://img.shields.io/github/actions/workflow/status/yash23082007/Dialectica/ci.yml?label=CI)](https://github.com/yash23082007/Dialectica/actions/workflows/ci.yml)
+[![License](https://img.shields.io/badge/license-not%20specified-lightgrey)](https://github.com/yash23082007/Dialectica)
 
 Counterpoint helps people compare options, challenge assumptions, and learn from outcomes. It combines live web research, opposing arguments, red-team analysis, weighted criteria, scenario testing, and outcome tracking in one workflow.
-
-## Resume-ready project description
-
-**Counterpoint | AI Decision Intelligence Platform**
-*TypeScript, Vite, FastAPI, Python, SQLite, Groq, Google Gemini, Tavily, Vercel, Render*
-
-- Built a full-stack **multi-agent and multimodal AI decision-support platform** that converts ambiguous choices into structured, evidence-backed decision briefs through framing, web research, opposing arguments, red-team analysis, weighted scoring, and recommendation stages.
-- Developed a FastAPI backend with Pydantic validation, asynchronous provider integrations, SQLite persistence, indexed decision history, health checks, API contract versioning, and provider-mocked workflow testing.
-- Implemented secure email/password authentication using scrypt password hashing, hashed expiring session tokens, HTTP-only cookie sessions, account-scoped data access, logout, and authentication rate limiting.
-- Designed a decision scorecard supporting **2–5 options**, user-defined criteria and weights, source-linked reasoning, confidence estimates, scenario reassessment, image evidence through vision-model analysis, outcome tracking, and learning reviews.
-- Deployed the frontend on Vercel and the API on Render with persistent SQLite storage; achieved a **537 ms production frontend build**, **45.3 KB JavaScript bundle**, and **1 passing backend smoke test in 0.384 s** in local validation.
-
-### ATS keywords
-
-Artificial Intelligence (AI), Generative AI, Multi-Agent AI, Multimodal AI, LLM applications, AI agents, agentic workflows, prompt engineering, vision models, decision support systems, full-stack development, TypeScript, JavaScript, Python, FastAPI, REST API, Pydantic, SQLite, asynchronous programming, HTTPX, Vite, HTML, CSS, authentication, session management, password hashing, rate limiting, API integration, web search, data validation, test automation, unit testing, Vercel, Render, cloud deployment.
-
-## Why this project stands out
-
-This is more than a chat interface. Counterpoint demonstrates how to build a reliable AI product around a repeatable workflow:
-
-- **Structured reasoning:** A fixed sequence of specialist roles produces a reviewable analysis instead of an opaque single response.
-- **Evidence awareness:** Search results are linked to claims and presented as provenance, not as automatically verified truth.
-- **Decision-quality UX:** Users can define options, priorities, constraints, and the evidence that would change their mind.
-- **Personalized evaluation:** Each option is scored against user-defined criteria and weights before the final recommendation.
-- **Closed-loop learning:** Users can record outcomes and request a review of patterns across past decisions.
-- **Production-minded engineering:** Authentication, password hashing, session expiry, rate limits, validation, persistent storage, health checks, and deployment configuration are included.
 
 ## Product workflow
 
@@ -44,7 +30,7 @@ For each decision, Counterpoint:
 
 Users can compare two to five options, add personal context, define weighted criteria, attach one JPG/PNG/WebP image for visual analysis, test alternate scenarios, and save decision history.
 
-## Technical architecture
+## Architecture
 
 ```text
 Browser (TypeScript + Vite)
@@ -56,13 +42,10 @@ FastAPI service (Python)
         ├── Decision workflow orchestration
         ├── Provider adapters and response validation
         └── SQLite persistence
-                │
                 ├── Groq — reasoning roles
                 ├── Google Gemini — visual analysis and learning review
                 └── Tavily — current web research
 ```
-
-### Technology choices
 
 - **Frontend:** TypeScript, Vite, and CSS
 - **Backend:** FastAPI, Uvicorn, Pydantic, and HTTPX
@@ -70,32 +53,23 @@ FastAPI service (Python)
 - **Authentication:** Scrypt password hashing and hashed, expiring session tokens
 - **Deployment:** Vercel for the frontend and Render for the API
 
-## Engineering highlights
-
-- Role-based AI workflow with parallelizable analysis stages and explicit uncertainty handling.
-- Option-by-criterion scorecard that distinguishes unavailable evaluator output from a real zero score.
-- Provider timeouts, fallback handling, structured response parsing, and source provenance.
-- Secure-by-default session design: cookies, server-side token hashes, expiry, logout, and account-scoped queries.
-- Per-user model usage limits and authentication attempt limits to control cost and abuse.
-- Persistent SQLite deployment with health and contract-version endpoints for frontend/backend compatibility checks.
-- Provider-mocked workflow smoke tests that run without making live AI or search requests.
-
 ## Performance and quality metrics
 
-The following figures were measured locally from the current repository. Build and bundle figures are machine-dependent; provider latency varies with network conditions, model selection, and third-party rate limits.
+Measured locally on **Windows (OS build 10.0.26300), PowerShell 5.1, Node.js 24.12.0, and Python 3.14.3**. Wall-clock build and test times are machine-dependent. The Vite-reported build duration is included separately from the full command time.
 
-| Metric | Current figure | How it was measured |
-|---|---:|---|
-| Production frontend build | 6.64 s | `npm run build` |
-| JavaScript bundle | 45.3 KB | Vite production output, before compression |
-| CSS bundle | 41.9 KB | Vite production output, before compression |
-| Total generated `dist/` output | 104.3 KB | Five production files, before compression |
-| Backend workflow smoke test | 1 test passed in 2.01 s | Provider-mocked `unittest` test body |
-| Full test command | 6.60 s | `python -m unittest discover ...` |
-| SQLite connection timeout | 10 s | Backend database configuration |
-| Provider request timeout | 90 s | Backend HTTP client configuration |
+| Metric | Measured result |
+|---|---:|
+| `npm run build` wall time | 3.96 s |
+| Vite build duration | 559 ms |
+| JavaScript bundle, before compression | 45.26 KB |
+| CSS bundle, before compression | 41.91 KB |
+| Generated `dist/` output | 106,773 bytes across 5 files |
+| Backend unittest suite | 1 test discovered; 1.450 s test-runner time |
+| `python -m unittest discover -s backend -p "test_*.py" -v` wall time | 3.50 s |
+| SQLite connection timeout | 10 s |
+| Provider request timeout | 90 s |
 
-### Input, capacity, and reliability figures
+### Input, capacity, and reliability
 
 - **2–5** user-defined options per decision.
 - **5 MB** maximum decoded image size.
@@ -105,17 +79,7 @@ The following figures were measured locally from the current repository. Build a
 - **4** learning reviews per account per day.
 - Scorecard values use a **0–5** fit scale and include every option/criterion pair when provider output is valid.
 
-### Accuracy and latency status
-
-AI recommendation accuracy is intentionally **not claimed yet**. The project currently treats scores and recommendations as model estimates, not ground truth. A meaningful accuracy metric requires a labeled evaluation set with known decision outcomes and a defined scoring rubric.
-
-End-to-end analysis latency is also **not represented by the local build/test timings**. A production benchmark should report p50, p95, and p99 latency separately for health checks, saved-decision reads, full analyses, and scenario reassessments, with provider/model versions and network region recorded.
-
-Recommended next measurement milestone:
-
-1. Create a versioned set of representative decisions with human-reviewed expected outputs.
-2. Score citation validity, option coverage, criterion coverage, unsupported-claim rate, and recommendation usefulness.
-3. Run at least 30 authenticated analyses against staging and report p50/p95 latency, error rate, timeout rate, and provider cost per analysis.
+AI recommendation accuracy is not claimed. Scores and recommendations are model estimates, not ground truth. End-to-end analysis latency is also not represented by local build or test timings; meaningful accuracy and latency claims require a labeled evaluation set and authenticated staging benchmarks.
 
 ## Requirements
 
@@ -127,7 +91,7 @@ Recommended next measurement milestone:
 
 ### 1. Configure the API
 
-From the project root, copy `backend/.env.example` to `backend/.env` and add your provider keys:
+Copy `backend/.env.example` to `backend/.env` and add your provider keys:
 
 ```env
 GROQ_API_KEY=your_groq_api_key
@@ -164,13 +128,7 @@ Open the local URL printed by Vite. During development, Vite proxies `/api` requ
 
 ### Frontend — Vercel
 
-The Vercel configuration builds the Vite app with:
-
-```text
-npm run build
-```
-
-`vercel.json` rewrites `/api/*` to the deployed Render API. Update the destination if the API URL changes.
+The Vercel configuration builds the Vite app with `npm run build`. `vercel.json` rewrites `/api/*` to the deployed Render API; update the destination if the API URL changes.
 
 ### API — Render
 
@@ -256,3 +214,7 @@ python -m unittest discover -s backend -p "test_*.py" -v
 - Outcome reviews use user-reported notes and ratings and are not independently verified.
 - Criterion scores and confidence are model estimates and are not calibrated against real-world outcomes.
 - Test the Vercel/Render path with production credentials before inviting public users.
+
+## License
+
+No license is currently declared in this repository. All rights are reserved by default unless the project owner grants permission.
