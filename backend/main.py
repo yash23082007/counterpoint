@@ -6,12 +6,12 @@ import hashlib
 import hmac
 import ipaddress
 import json
+import logging
 import os
 import re
 import secrets
 import sqlite3
 import time
-from typing import Any
 
 import httpx
 from dotenv import load_dotenv
@@ -19,10 +19,19 @@ from fastapi import FastAPI, HTTPException
 from fastapi import Request, Response
 from pydantic import BaseModel, Field
 
+from providers import (
+    gemini_completion,
+    groq_completion,
+    parse_provider_json,
+    tavily_search,
+)
+from validation import calculate_weighted_totals, normalize_scorecard_rows
+
 load_dotenv(os.path.join(os.path.dirname(__file__), ".env"))
 
 app = FastAPI(title="Counterpoint API", version="1.0.0")
-API_CONTRACT_VERSION = "2026-11-02.3"
+logger = logging.getLogger(__name__)
+API_CONTRACT_VERSION = "2026-12-15.1"
 DB_PATH = os.getenv(
     "DATABASE_PATH", os.path.join(os.path.dirname(__file__), "counterpoint.db")
 )
@@ -295,52 +304,6 @@ class OutcomeRequest(BaseModel):
     source_trust: int | None = Field(default=None, ge=1, le=5)
 
 
-def calculate_weighted_totals(
-    options: list[str],
-    criteria: list[str],
-    weights: dict[str, int],
-    scorecard: list[dict[str, Any]],
-) -> list[dict[str, Any]]:
-    options = options if isinstance(options, list) else []
-    criteria = criteria if isinstance(criteria, list) else []
-    weights = weights if isinstance(weights, dict) else {}
-    scorecard = scorecard if isinstance(scorecard, list) else []
-    totals = []
-    for option in options:
-        scored = [
-            row
-            for row in scorecard
-            if isinstance(row, dict)
-            and row.get("option") == option
-            and row.get("criterion") in criteria
-            and isinstance(row.get("score"), (int, float))
-            and not isinstance(row.get("score"), bool)
-            and 0 <= row["score"] <= 5
-        ]
-        row_weights = []
-        for row in scored:
-            weight = weights.get(row["criterion"], 2)
-            row_weights.append(
-                max(1, min(3, weight))
-                if isinstance(weight, int) and not isinstance(weight, bool)
-                else 2
-            )
-        total_weight = sum(row_weights)
-        weighted_score = (
-            sum(row["score"] * weight for row, weight in zip(scored, row_weights))
-            / total_weight
-            if total_weight
-            else None
-        )
-        totals.append({
-            "option": option,
-            "weighted_score": round(weighted_score, 2) if weighted_score is not None else None,
-            "scored_criteria": len(scored),
-            "total_criteria": len(criteria),
-        })
-    return totals
-
-
 class SignupRequest(BaseModel):
     email: str = Field(min_length=3, max_length=254)
     password: str = Field(min_length=12, max_length=128)
@@ -433,14 +396,22 @@ async def logout(request: Request, response: Response):
 
 
 @app.get("/api/decisions")
-async def list_decisions(request: Request):
+async def list_decisions(request: Request, limit: int = 20, offset: int = 0):
     user = require_user(request)
     with connect_db() as db:
+        total = db.execute(
+            "SELECT COUNT(*) FROM decisions WHERE user_id = ?", (user["id"],)
+        ).fetchone()[0]
+        outcomes = db.execute(
+            "SELECT COUNT(*) FROM decisions WHERE user_id = ? AND outcome_json != '{}'",
+            (user["id"],),
+        ).fetchone()[0]
         rows = db.execute(
             """SELECT id, topic, criteria_json, pro_case, con_case, verdict, sources_json,
             options_json, mind_changer, evidence_json, analysis_json, outcome_json, created_at
-            FROM decisions WHERE user_id = ? ORDER BY created_at DESC, id DESC LIMIT 100""",
-            (user["id"],),
+            FROM decisions WHERE user_id = ? ORDER BY created_at DESC, id DESC
+            LIMIT ? OFFSET ?""",
+            (user["id"], min(max(limit, 1), 100), max(offset, 0)),
         ).fetchall()
     decisions = []
     for row in rows:
@@ -485,7 +456,7 @@ async def list_decisions(request: Request):
             "outcome": json.loads(row["outcome_json"]),
             "created_at": row["created_at"],
         })
-    return {"decisions": decisions}
+    return {"decisions": decisions, "total": total, "outcomes": outcomes}
 
 
 @app.delete("/api/decisions")
@@ -565,8 +536,12 @@ async def reassess_scenario(
     try:
         async with httpx.AsyncClient(timeout=httpx.Timeout(90.0, connect=15.0)) as client:
             verdict = await gemini_completion(client, prompt)
-    except (httpx.HTTPError, KeyError, IndexError, TypeError, RuntimeError) as exc:
-        raise HTTPException(status_code=502, detail=str(exc)[:500]) from None
+    except (httpx.HTTPError, KeyError, IndexError, TypeError, RuntimeError, ValueError) as exc:
+        logger.warning("Scenario reassessment failed: %s", exc)
+        raise HTTPException(
+            status_code=502,
+            detail="An AI provider could not complete this reassessment. Please try again.",
+        ) from None
     scenario = {
         "weights": weights,
         "assumption": assumption,
@@ -637,121 +612,13 @@ async def learning_review(request: Request):
     try:
         async with httpx.AsyncClient(timeout=httpx.Timeout(90.0, connect=15.0)) as client:
             review = await gemini_completion(client, review_prompt)
-    except (httpx.HTTPError, KeyError, IndexError, TypeError, RuntimeError) as exc:
-        raise HTTPException(status_code=502, detail=str(exc)[:500]) from None
-    return {"review": review, "outcomes_reviewed": len(records)}
-
-
-async def groq_completion(
-    client: httpx.AsyncClient, system: str, prompt: str, json_mode: bool = False
-) -> str:
-    key = os.getenv("GROQ_API_KEY")
-    if not key:
-        raise RuntimeError("GROQ_API_KEY is not configured in backend/.env")
-    payload = {
-        "model": os.getenv("GROQ_MODEL", "openai/gpt-oss-120b"),
-        "temperature": 0.3 if json_mode else 0.45,
-        "max_tokens": 1800 if json_mode else 1100,
-        "messages": [
-            {"role": "system", "content": system},
-            {"role": "user", "content": prompt},
-        ],
-    }
-    if json_mode:
-        payload["response_format"] = {"type": "json_object"}
-    response = await client.post(
-        "https://api.groq.com/openai/v1/chat/completions",
-        headers={"Authorization": f"Bearer {key}"},
-        json=payload,
-    )
-    if response.is_error:
-        raise RuntimeError(
-            f"Groq request failed ({response.status_code}): {safe_provider_error(response)}"
-        )
-    return response.json()["choices"][0]["message"]["content"]
-
-
-async def gemini_completion(
-    client: httpx.AsyncClient,
-    prompt: str,
-    image: tuple[str, bytes] | None = None,
-    system_prompt: str = "You are an impartial decision judge. Be specific, balanced and candid about uncertainty. Do not invent facts, statistics, citations, or personal knowledge. Distinguish assumptions from established information.",
-) -> str:
-    key = os.getenv("GEMINI_API_KEY")
-    if not key:
-        raise RuntimeError("GEMINI_API_KEY is not configured in backend/.env")
-    response = await client.post(
-        f"https://generativelanguage.googleapis.com/v1beta/models/{os.getenv('GEMINI_MODEL', 'gemini-2.5-flash')}:generateContent",
-        headers={"x-goog-api-key": key},
-        json={
-            "systemInstruction": {
-                "parts": [
-                    {
-                        "text": system_prompt
-                    }
-                ]
-            },
-            "contents": [{
-                "role": "user",
-                "parts": ([{"text": prompt}] + ([{"inline_data": {"mime_type": image[0], "data": base64.b64encode(image[1]).decode("ascii")}}] if image else [])),
-            }],
-            "generationConfig": {"temperature": 0.25, "maxOutputTokens": 2000},
-        },
-    )
-    if response.is_error:
-        raise RuntimeError(
-            f"Gemini request failed ({response.status_code}): {safe_provider_error(response)}"
-        )
-    data = response.json()
-    try:
-        return "".join(
-            part.get("text", "") for part in data["candidates"][0]["content"]["parts"]
-        )
-    except (KeyError, IndexError, TypeError):
-        raise RuntimeError(
-            "Gemini returned an empty response. Please try again."
+    except (httpx.HTTPError, KeyError, IndexError, TypeError, RuntimeError, ValueError) as exc:
+        logger.warning("Learning review failed: %s", exc)
+        raise HTTPException(
+            status_code=502,
+            detail="An AI provider could not complete this review. Please try again.",
         ) from None
-
-
-async def tavily_search(client: httpx.AsyncClient, query: str) -> list[dict[str, str | None]]:
-    key = os.getenv("TAVILY_API_KEY")
-    if not key:
-        raise RuntimeError("TAVILY_API_KEY is not configured in backend/.env")
-    response = await client.post(
-        "https://api.tavily.com/search",
-        headers={"Authorization": f"Bearer {key}"},
-        json={
-            "query": query,
-            "search_depth": "basic",
-            "max_results": 5,
-            "topic": "general",
-        },
-    )
-    if response.is_error:
-        raise RuntimeError(
-            f"Tavily search failed ({response.status_code}): {safe_provider_error(response)}"
-        )
-    data = response.json()
-    return [
-        {
-            "title": item.get("title", "Source"),
-            "url": item.get("url", ""),
-            "content": item.get("content", ""),
-            "published_date": item.get("published_date"),
-        }
-        for item in data.get("results", [])
-        if item.get("url") and item.get("content")
-    ]
-
-
-def safe_provider_error(response: httpx.Response) -> str:
-    try:
-        data: Any = response.json()
-        message = data.get("error", {}).get("message", "")
-        # Provider errors can echo request metadata; keep diagnostics concise.
-        return str(message)[:260] or "provider rejected the request"
-    except (ValueError, AttributeError):
-        return "provider rejected the request"
+    return {"review": review, "outcomes_reviewed": len(records)}
 
 
 @app.get("/api/health")
@@ -776,6 +643,7 @@ async def health(response: Response):
         "providers_configured": providers,
         "api_contract": API_CONTRACT_VERSION,
         "options": {"minimum": 2, "maximum": 5},
+        "history": {"pagination": True, "page_size": 20},
     }
 
 
@@ -785,6 +653,7 @@ async def version():
         "service": "counterpoint-api",
         "api_contract": API_CONTRACT_VERSION,
         "options": {"minimum": 2, "maximum": 5},
+        "history": {"pagination": True, "page_size": 20},
     }
 
 
@@ -946,42 +815,12 @@ async def debate(req: DebateRequest, request: Request):
                     raise ValueError("Scorecard must be an object")
             except (json.JSONDecodeError, ValueError):
                 scorecard_data = {"confidence": "Medium", "scorecard": [], "change_triggers": []}
-            score_rows = scorecard_data.get("scorecard", [])
-            valid_scores = []
-            seen_comparisons = set()
-            if isinstance(score_rows, list):
-                for row in score_rows:
-                    if not isinstance(row, dict) or row.get("criterion") not in criteria or row.get("option") not in comparison_options:
-                        continue
-                    pair = (row["option"], row["criterion"])
-                    if pair in seen_comparisons:
-                        continue
-                    score = row.get("score")
-                    if (
-                        isinstance(score, bool)
-                        or not isinstance(score, (int, float))
-                        or not 0 <= score <= 5
-                    ):
-                        continue
-                    seen_comparisons.add(pair)
-                    valid_scores.append({
-                        "option": row["option"],
-                        "criterion": row["criterion"],
-                        "score": score,
-                        "reasoning": str(row.get("reasoning", ""))[:500],
-                        "sources": [n for n in row.get("sources", []) if isinstance(n, int) and 1 <= n <= len(sources)] if isinstance(row.get("sources", []), list) else [],
-                    })
-            expected_pairs = {(option, criterion) for option in comparison_options for criterion in criteria}
-            missing_pairs = expected_pairs - seen_comparisons
-            for option, criterion in sorted(missing_pairs):
-                valid_scores.append({
-                    "option": option,
-                    "criterion": criterion,
-                    "score": None,
-                    "reasoning": "No estimate was returned for this comparison.",
-                    "sources": [],
-                })
-            valid_scores.sort(key=lambda row: (comparison_options.index(row["option"]), criteria.index(row["criterion"])))
+            valid_scores, missing_pairs = normalize_scorecard_rows(
+                scorecard_data.get("scorecard", []),
+                comparison_options,
+                criteria,
+                len(sources),
+            )
             if missing_pairs:
                 scorecard_data["confidence"] = "Low"
             scorecard_data["scorecard"] = valid_scores
@@ -1053,5 +892,9 @@ async def debate(req: DebateRequest, request: Request):
             "confidence": scorecard_data["confidence"],
             "change_triggers": scorecard_data["change_triggers"],
         }
-    except (httpx.HTTPError, KeyError, IndexError, TypeError, RuntimeError) as exc:
-        raise HTTPException(status_code=502, detail=str(exc)[:500]) from None
+    except (httpx.HTTPError, KeyError, IndexError, TypeError, RuntimeError, ValueError) as exc:
+        logger.warning("Decision analysis failed: %s", exc)
+        raise HTTPException(
+            status_code=502,
+            detail="An AI provider could not complete this analysis. Please try again.",
+        ) from None

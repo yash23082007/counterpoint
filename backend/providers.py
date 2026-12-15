@@ -1,0 +1,128 @@
+import base64
+import os
+from typing import Any
+
+import httpx
+
+
+async def groq_completion(
+    client: httpx.AsyncClient, system: str, prompt: str, json_mode: bool = False
+) -> str:
+    key = os.getenv("GROQ_API_KEY")
+    if not key:
+        raise RuntimeError("GROQ_API_KEY is not configured in backend/.env")
+    payload = {
+        "model": os.getenv("GROQ_MODEL", "openai/gpt-oss-120b"),
+        "temperature": 0.3 if json_mode else 0.45,
+        "max_tokens": 1800 if json_mode else 1100,
+        "messages": [
+            {"role": "system", "content": system},
+            {"role": "user", "content": prompt},
+        ],
+    }
+    if json_mode:
+        payload["response_format"] = {"type": "json_object"}
+    response = await client.post(
+        "https://api.groq.com/openai/v1/chat/completions",
+        headers={"Authorization": f"Bearer {key}"},
+        json=payload,
+    )
+    if response.is_error:
+        raise RuntimeError(f"Groq request failed ({response.status_code})")
+    data = parse_provider_json(response, "Groq")
+    try:
+        content = data["choices"][0]["message"]["content"]
+    except (KeyError, IndexError, TypeError):
+        raise RuntimeError("Groq returned an empty response.") from None
+    if not isinstance(content, str) or not content.strip():
+        raise RuntimeError("Groq returned an empty response.")
+    return content
+
+
+def parse_provider_json(response: httpx.Response, provider: str) -> dict[str, Any]:
+    try:
+        data = response.json()
+    except ValueError:
+        raise RuntimeError(f"{provider} returned an invalid response.") from None
+    if not isinstance(data, dict):
+        raise RuntimeError(f"{provider} returned an invalid response.")
+    return data
+
+
+async def gemini_completion(
+    client: httpx.AsyncClient,
+    prompt: str,
+    image: tuple[str, bytes] | None = None,
+    system_prompt: str = "You are an impartial decision judge. Be specific, balanced and candid about uncertainty. Do not invent facts, statistics, citations, or personal knowledge. Distinguish assumptions from established information.",
+) -> str:
+    key = os.getenv("GEMINI_API_KEY")
+    if not key:
+        raise RuntimeError("GEMINI_API_KEY is not configured in backend/.env")
+    response = await client.post(
+        f"https://generativelanguage.googleapis.com/v1beta/models/{os.getenv('GEMINI_MODEL', 'gemini-2.5-flash')}:generateContent",
+        headers={"x-goog-api-key": key},
+        json={
+            "systemInstruction": {"parts": [{"text": system_prompt}]},
+            "contents": [{
+                "role": "user",
+                "parts": (
+                    [{"text": prompt}]
+                    + ([{
+                        "inline_data": {
+                            "mime_type": image[0],
+                            "data": base64.b64encode(image[1]).decode("ascii"),
+                        }
+                    }] if image else [])
+                ),
+            }],
+            "generationConfig": {"temperature": 0.25, "maxOutputTokens": 2000},
+        },
+    )
+    if response.is_error:
+        raise RuntimeError(f"Gemini request failed ({response.status_code})")
+    data = parse_provider_json(response, "Gemini")
+    try:
+        content = "".join(
+            part.get("text", "") for part in data["candidates"][0]["content"]["parts"]
+        )
+    except (KeyError, IndexError, TypeError, AttributeError):
+        raise RuntimeError(
+            "Gemini returned an empty response. Please try again."
+        ) from None
+    if not content.strip():
+        raise RuntimeError("Gemini returned an empty response. Please try again.")
+    return content
+
+
+async def tavily_search(
+    client: httpx.AsyncClient, query: str
+) -> list[dict[str, str | None]]:
+    key = os.getenv("TAVILY_API_KEY")
+    if not key:
+        raise RuntimeError("TAVILY_API_KEY is not configured in backend/.env")
+    response = await client.post(
+        "https://api.tavily.com/search",
+        headers={"Authorization": f"Bearer {key}"},
+        json={
+            "query": query,
+            "search_depth": "basic",
+            "max_results": 5,
+            "topic": "general",
+        },
+    )
+    if response.is_error:
+        raise RuntimeError(f"Tavily search failed ({response.status_code})")
+    data = parse_provider_json(response, "Tavily")
+    results = data.get("results", [])
+    if not isinstance(results, list):
+        raise RuntimeError("Tavily returned an invalid response.")
+    return [
+        {
+            "title": item.get("title", "Source"),
+            "url": item.get("url", ""),
+            "content": item.get("content", ""),
+            "published_date": item.get("published_date"),
+        }
+        for item in results
+        if isinstance(item, dict) and item.get("url") and item.get("content")
+    ]

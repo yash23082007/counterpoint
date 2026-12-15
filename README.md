@@ -25,7 +25,7 @@ For each decision, Counterpoint:
 6. **Judges** the trade-offs and produces a recommendation, confidence estimate, and change triggers.
 7. **Learns** from the eventual outcome when the user reports what happened.
 
-Users can compare two to five options, add personal context, define weighted criteria, attach one JPG/PNG/WebP image for visual analysis, test alternate scenarios, and save decision history.
+Users can compare two to five options, add personal context, define weighted criteria, attach one JPG/PNG/WebP image for visual analysis, test alternate scenarios, and save decision history. Text fields, criteria, and weights are restored from a per-account `sessionStorage` draft after refresh; attached image files are not retained. Decision history is paginated, with 20 decisions shown per page.
 
 ## Architecture
 
@@ -160,7 +160,7 @@ Authentication endpoints also enforce per-IP attempt limits. Full analyses make 
 - `POST /api/auth/logout` — end the current session
 - `GET /api/auth/me` — get the current signed-in user
 - `POST /api/debate` — create and save a decision analysis
-- `GET /api/decisions` — list the signed-in user's decisions
+- `GET /api/decisions?limit=20&offset=0` — list a page of the signed-in user's decisions; the response includes total decision and recorded-outcome counts
 - `DELETE /api/decisions` — clear saved decisions
 - `PATCH /api/decisions/{id}/outcome` — record the decision outcome and ratings
 - `POST /api/decisions/{id}/scenario` — reassess a saved decision with new weights
@@ -174,6 +174,7 @@ Authentication endpoints also enforce per-IP attempt limits. Full analyses make 
 - Options and personal context are sent to AI providers; personal context is not included in the Tavily query.
 - Attached image bytes are sent to Gemini for analysis and are not saved. The filename and generated observations are saved with the decision.
 - Decision details, generated analysis, outcome notes, and feedback ratings are saved in the application database.
+- An unfinished draft's text fields, criteria, and weights are stored in the browser tab's `sessionStorage`, scoped to the signed-in account; the draft is cleared after an analysis succeeds or when a new decision is started. Image files are never stored in that draft.
 - A learning review sends up to 30 saved decisions, outcome notes, and ratings to Gemini when requested.
 - Use **Clear history** in the app to delete saved decisions.
 

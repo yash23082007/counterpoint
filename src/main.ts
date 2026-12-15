@@ -1,4 +1,6 @@
 import "./style.css";
+import { apiRequest, formatApiError } from "./api";
+import { escapeHtml, formatText } from "./renderText";
 
 type DebateResult = {
   id?: number;
@@ -54,6 +56,11 @@ const starterCriteria = [
 let criteria = [...starterCriteria];
 let criteriaWeights: Record<string, number> = Object.fromEntries(starterCriteria.map((item) => [item, 2]));
 let history: DebateResult[] = [];
+let historyTotal = 0;
+let historyOutcomes = 0;
+let historyPage = 0;
+const HISTORY_PAGE_SIZE = 20;
+let activeUserId: number | null = null;
 app.innerHTML = `
   <section class="auth-view" id="auth-view">
     <div class="auth-panel">
@@ -177,19 +184,12 @@ function renderCriteria() {
   document.querySelectorAll<HTMLSelectElement>(".criterion-weight").forEach((select) => {
     select.addEventListener("change", () => {
       const name = select.dataset.weightFor;
-      if (name) criteriaWeights[name] = Number(select.value);
+      if (name) {
+        criteriaWeights[name] = Number(select.value);
+        saveDraft();
+      }
     });
   });
-}
-
-function escapeHtml(value: string) {
-  return value.replace(
-    /[&<>"']/g,
-    (char) =>
-      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[
-        char
-      ]!,
-  );
 }
 
 function fileAsBase64(file: File): Promise<string> {
@@ -237,115 +237,9 @@ $("#remove-image").addEventListener("click", () => {
   imageStatus.textContent = "A visual analyst will describe relevant details. The image is sent to Gemini and is not saved.";
 });
 
-function formatText(text: string, sourceCount = 0) {
-  const lines = text
-    .replace(/\r\n?/g, "\n")
-    .replace(/<br\s*\/?>/gi, "\n")
-    .replace(/\u3010(\d+)(?:\u2020[^\u3011]*)?\u3011/g, "[$1]")
-    .split("\n");
-  const blocks: string[] = [];
-  let paragraph: string[] = [];
-  let list: string[] = [];
-  let listType: "ul" | "ol" | null = null;
-
-  const inline = (value: string) =>
-    escapeHtml(value)
-      .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
-      .replace(/\*(.+?)\*/g, "<em>$1</em>")
-      .replace(/`([^`]+)`/g, "<code>$1</code>")
-      .replace(/\[(\d{1,2})\]/g, (citation, index: string) =>
-        Number(index) <= sourceCount
-          ? `<a class="inline-citation" href="#source-${index}">[${index}]</a>`
-          : citation,
-      );
-  const flushParagraph = () => {
-    if (paragraph.length)
-      blocks.push(`<p>${paragraph.map(inline).join("<br>")}</p>`);
-    paragraph = [];
-  };
-  const flushList = () => {
-    if (listType && list.length)
-      blocks.push(
-        `<${listType}>${list.map((item) => `<li>${inline(item)}</li>`).join("")}</${listType}>`,
-      );
-    list = [];
-    listType = null;
-  };
-  const isTableRow = (line: string) => /^\s*\|.*\|\s*$/.test(line);
-  const isTableDivider = (line: string) =>
-    /^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)+\|?\s*$/.test(line);
-  const cells = (line: string) =>
-    line
-      .trim()
-      .replace(/^\|/, "")
-      .replace(/\|$/, "")
-      .split("|")
-      .map((cell) => cell.trim());
-
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i].trim();
-    if (!line) {
-      flushParagraph();
-      flushList();
-      continue;
-    }
-    if (
-      isTableRow(line) &&
-      i + 1 < lines.length &&
-      isTableDivider(lines[i + 1])
-    ) {
-      flushParagraph();
-      flushList();
-      const headers = cells(line);
-      i += 2;
-      const rows: string[][] = [];
-      while (i < lines.length && isTableRow(lines[i]))
-        rows.push(cells(lines[i++]));
-      i--;
-      blocks.push(
-        `<div class="table-scroll"><table><thead><tr>${headers.map((cell) => `<th>${inline(cell)}</th>`).join("")}</tr></thead><tbody>${rows.map((row) => `<tr>${headers.map((header, index) => `<td data-label="${escapeHtml(header)}">${inline(row[index] ?? "")}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`,
-      );
-      continue;
-    }
-    const heading = line.match(/^#{1,3}\s+(.+)$/);
-    if (heading) {
-      flushParagraph();
-      flushList();
-      blocks.push(`<h4>${inline(heading[1])}</h4>`);
-      continue;
-    }
-    const namedHeading = line
-      .replace(/:$/, "")
-      .match(
-        /^(Bottom line|Recommendation|Key unknowns?|What could change[^:]*|Next step|Assumptions?)$/i,
-      );
-    if (namedHeading) {
-      flushParagraph();
-      flushList();
-      blocks.push(`<h4>${inline(namedHeading[1])}</h4>`);
-      continue;
-    }
-    const item =
-      line.match(/^(?:[-*•]\s+)(.*)$/) ?? line.match(/^\d+[.)]\s+(.*)$/);
-    if (item) {
-      flushParagraph();
-      const nextType = /^\d+[.)]\s+/.test(line) ? "ol" : "ul";
-      if (listType && listType !== nextType) flushList();
-      listType = nextType;
-      list.push(item[1]);
-      continue;
-    }
-    flushList();
-    paragraph.push(line.replace(/\s{2,}$/g, ""));
-  }
-  flushParagraph();
-  flushList();
-  return blocks.join("");
-}
-
 function updateHistoryCount() {
-  $(".history-count").textContent = history.length
-    ? String(history.length)
+  $(".history-count").textContent = historyTotal
+    ? String(historyTotal)
     : "";
 }
 
@@ -386,22 +280,17 @@ function showAuth(mode: "login" | "signup") {
   $("#auth-error").textContent = "";
 }
 
-async function apiRequest<T>(url: string, init: RequestInit = {}): Promise<T> {
-  const response = await fetch(url, {
-    ...init,
-    headers: { "Content-Type": "application/json", ...init.headers },
-  });
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok)
-    throw new Error(formatApiError(data.detail, "The request could not be completed."));
-  return data as T;
-}
-
 async function checkDeploymentContract() {
   try {
-    const contract = await apiRequest<{ options?: { maximum?: number } }>("/api/version");
+    const contract = await apiRequest<{
+      options?: { maximum?: number };
+      history?: { pagination?: boolean };
+    }>("/api/version");
     const maximumOptions = contract.options?.maximum;
-    if (typeof maximumOptions !== "number") {
+    if (
+      typeof maximumOptions !== "number" ||
+      contract.history?.pagination !== true
+    ) {
       throw new Error("The API returned an invalid version contract.");
     }
     if (maximumOptions < 5) {
@@ -417,34 +306,41 @@ async function checkDeploymentContract() {
   }
 }
 
-function formatApiError(detail: unknown, fallback: string): string {
-  if (typeof detail === "string") return detail;
-  if (Array.isArray(detail)) {
-    const messages = detail
-      .map((item) => {
-        if (!item || typeof item !== "object") return "";
-        const message = (item as { msg?: unknown }).msg;
-        return typeof message === "string" ? message : "";
-      })
-      .filter(Boolean);
-    if (messages.length) return messages.join(" ");
+async function loadHistory(page = 0) {
+  const offset = page * HISTORY_PAGE_SIZE;
+  const data = await apiRequest<{
+    decisions: DebateResult[];
+    total: number;
+    outcomes: number;
+  }>(`/api/decisions?limit=${HISTORY_PAGE_SIZE}&offset=${offset}`);
+  if (
+    !Array.isArray(data.decisions) ||
+    !Number.isInteger(data.total) ||
+    !Number.isInteger(data.outcomes)
+  ) {
+    throw new Error("The API returned an incompatible decision history response.");
   }
-  if (detail && typeof detail === "object") {
-    const message = (detail as { message?: unknown }).message;
-    if (typeof message === "string") return message;
-  }
-  return fallback;
-}
-
-async function loadHistory() {
-  const data = await apiRequest<{ decisions: DebateResult[] }>(
-    "/api/decisions",
-  );
   history = data.decisions;
+  historyTotal = data.total;
+  historyOutcomes = data.outcomes;
+  historyPage = page;
   updateHistoryCount();
 }
 
 function enterWorkspace(user: { id: number; email: string }) {
+  if (activeUserId !== user.id) {
+    activeUserId = user.id;
+    criteria = [...starterCriteria];
+    criteriaWeights = Object.fromEntries(starterCriteria.map((item) => [item, 2]));
+    topicInput.value = "";
+    optionsInput.value = "";
+    mindChangerInput.value = "";
+    decisionContextInput.value = "";
+    $("#remove-image").click();
+    restoreDraft();
+    renderCriteria();
+    $("#char-count").textContent = `${topicInput.value.length} / 1200`;
+  }
   $("#user-email").textContent = user.email;
   $("#auth-view").classList.add("hidden");
   $(".app-shell").classList.remove("hidden");
@@ -555,11 +451,30 @@ function updateWeightedTotals(results: HTMLElement, result: DebateResult) {
 
 function renderHistory() {
   const view = $("#history-view");
-  const recordedOutcomes = history.filter((item) => item.outcome?.choice).length;
-  view.innerHTML = `<div class="history-header"><div><div class="eyebrow">YOUR PAST DECISIONS</div><h2>Decision history</h2><p>${history.length} saved decisions · ${recordedOutcomes} outcomes recorded</p></div><div class="history-actions">${recordedOutcomes >= 2 ? '<button class="secondary-button" id="learning-review">Review what you learned</button>' : ""}${history.length ? '<button class="clear-history" id="clear-history">Clear history</button>' : ""}</div></div>${history.length ? `<div class="history-list">${history.map((item, index) => `<button class="history-item" data-history="${index}"><span class="history-icon">✳</span><span><strong>${escapeHtml(item.topic)}</strong><small>${escapeHtml(historyPreview(item.verdict))}</small>${item.outcome?.choice ? `<small class="history-outcome">Outcome: ${escapeHtml(item.outcome.choice)}</small>` : ""}</span><span class="history-arrow">→</span></button>`).join("")}</div>` : '<div class="empty-history"><span>◷</span><h3>No decisions yet</h3><p>Your completed debates will appear here.</p><button class="save-button" id="history-new">Start a decision</button></div>'}<div class="learning-review-result" id="learning-review-result"></div>`;
+  const firstItem = historyTotal ? historyPage * HISTORY_PAGE_SIZE + 1 : 0;
+  const lastItem = Math.min((historyPage + 1) * HISTORY_PAGE_SIZE, historyTotal);
+  const pageCount = Math.ceil(historyTotal / HISTORY_PAGE_SIZE);
+  view.innerHTML = `<div class="history-header"><div><div class="eyebrow">YOUR PAST DECISIONS</div><h2>Decision history</h2><p>${historyTotal} saved decisions · ${historyOutcomes} outcomes recorded</p></div><div class="history-actions">${historyOutcomes >= 2 ? '<button class="secondary-button" id="learning-review">Review what you learned</button>' : ""}${historyTotal ? '<button class="clear-history" id="clear-history">Clear history</button>' : ""}</div></div>${history.length ? `<div class="history-list">${history.map((item, index) => `<button class="history-item" data-history="${index}"><span class="history-icon">✳</span><span><strong>${escapeHtml(item.topic)}</strong><small>${escapeHtml(historyPreview(item.verdict))}</small>${item.outcome?.choice ? `<small class="history-outcome">Outcome: ${escapeHtml(item.outcome.choice)}</small>` : ""}</span><span class="history-arrow">→</span></button>`).join("")}</div>${pageCount > 1 ? `<nav class="history-pagination" aria-label="Decision history pages"><button class="secondary-button" id="history-previous" ${historyPage === 0 ? "disabled" : ""}>Previous</button><span>Showing ${firstItem}–${lastItem} of ${historyTotal}</span><button class="secondary-button" id="history-next" ${historyPage + 1 >= pageCount ? "disabled" : ""}>Next</button></nav>` : ""}` : '<div class="empty-history"><span>◷</span><h3>No decisions yet</h3><p>Your completed debates will appear here.</p><button class="save-button" id="history-new">Start a decision</button></div>'}<div class="learning-review-result" id="learning-review-result"></div>`;
   view
     .querySelector("#history-new")
     ?.addEventListener("click", () => showView("form"));
+  const changePage = async (page: number) => {
+    try {
+      await loadHistory(page);
+      renderHistory();
+    } catch (error) {
+      view.insertAdjacentHTML(
+        "afterbegin",
+        `<p class="form-error">${escapeHtml(error instanceof Error ? error.message : "Could not load this history page.")}</p>`,
+      );
+    }
+  };
+  view.querySelector("#history-previous")?.addEventListener("click", () => {
+    void changePage(historyPage - 1);
+  });
+  view.querySelector("#history-next")?.addEventListener("click", () => {
+    void changePage(historyPage + 1);
+  });
   view.querySelector("#clear-history")?.addEventListener("click", async () => {
     if (
       !window.confirm("Permanently clear all decisions saved to this account?")
@@ -568,6 +483,9 @@ function renderHistory() {
     try {
       await apiRequest("/api/decisions", { method: "DELETE" });
       history = [];
+      historyTotal = 0;
+      historyOutcomes = 0;
+      historyPage = 0;
       updateHistoryCount();
       renderHistory();
     } catch (error) {
@@ -653,9 +571,16 @@ function agentWorkflowMarkup(result: DebateResult) {
 
 function displayResult(result: DebateResult, save = true) {
   if (save) {
-    history.unshift(result);
-    history = history.slice(0, 20);
+    history = [result];
+    historyTotal += 1;
+    historyPage = 0;
     updateHistoryCount();
+    clearDraft();
+    void loadHistory().then(() => {
+      if (!$("#history-view").classList.contains("hidden")) renderHistory();
+    }).catch((error) => {
+      $("#form-error").textContent = error instanceof Error ? error.message : "Could not refresh decision history.";
+    });
   }
   showView("form");
   card.classList.add("hidden");
@@ -692,7 +617,12 @@ function displayResult(result: DebateResult, save = true) {
           `/api/decisions/${result.id}/outcome`,
           { method: "PATCH", body: JSON.stringify({ choice, notes, usefulness, source_trust: trustValue ? Number(trustValue) : null }) },
         );
+        const previouslyRecorded = Boolean(result.outcome?.choice);
         result.outcome = saved.outcome;
+        if (!previouslyRecorded && saved.outcome.choice) historyOutcomes += 1;
+        history = history.map((item) =>
+          item.id === result.id ? { ...item, outcome: saved.outcome } : item,
+        );
         status.textContent = "Saved to this decision";
       } catch (cause) {
         status.textContent = cause instanceof Error ? cause.message : "Could not save this outcome.";
@@ -873,6 +803,7 @@ function displayResult(result: DebateResult, save = true) {
 }
 
 function resetForm() {
+  clearDraft();
   topicInput.value = "";
   optionsInput.value = "";
   mindChangerInput.value = "";
@@ -885,8 +816,77 @@ function resetForm() {
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
 
-topicInput.addEventListener("input", () => {
-  $("#char-count").textContent = `${topicInput.value.length} / 1200`;
+type DecisionDraft = {
+  topic: string;
+  options: string;
+  mindChanger: string;
+  context: string;
+  criteria: string[];
+  weights: Record<string, number>;
+};
+
+function draftKey() {
+  return activeUserId === null ? null : `counterpoint-draft:${activeUserId}`;
+}
+
+function saveDraft() {
+  const key = draftKey();
+  if (!key) return;
+  const draft: DecisionDraft = {
+    topic: topicInput.value,
+    options: optionsInput.value,
+    mindChanger: mindChangerInput.value,
+    context: decisionContextInput.value,
+    criteria,
+    weights: criteriaWeights,
+  };
+  sessionStorage.setItem(key, JSON.stringify(draft));
+}
+
+function clearDraft() {
+  const key = draftKey();
+  if (key) sessionStorage.removeItem(key);
+}
+
+function restoreDraft() {
+  const key = draftKey();
+  if (!key) return;
+  const stored = sessionStorage.getItem(key);
+  if (!stored) return;
+  try {
+    const draft: unknown = JSON.parse(stored);
+    if (!draft || typeof draft !== "object") return;
+    const value = draft as Partial<DecisionDraft>;
+    if (typeof value.topic === "string") topicInput.value = value.topic;
+    if (typeof value.options === "string") optionsInput.value = value.options;
+    if (typeof value.mindChanger === "string") mindChangerInput.value = value.mindChanger;
+    if (typeof value.context === "string") decisionContextInput.value = value.context;
+    if (Array.isArray(value.criteria)) {
+      criteria = value.criteria.filter((item): item is string => typeof item === "string").slice(0, 8);
+    }
+    if (value.weights && typeof value.weights === "object") {
+      criteriaWeights = Object.fromEntries(
+        Object.entries(value.weights).filter(
+          ([name, weight]) =>
+            criteria.includes(name) &&
+            typeof weight === "number" &&
+            [1, 2, 3].includes(weight),
+        ),
+      );
+    }
+    $("#char-count").textContent = `${topicInput.value.length} / 1200`;
+  } catch {
+    sessionStorage.removeItem(key);
+  }
+}
+
+[topicInput, optionsInput, mindChangerInput, decisionContextInput].forEach((input) => {
+  input.addEventListener("input", () => {
+    if (input === topicInput) {
+      $("#char-count").textContent = `${topicInput.value.length} / 1200`;
+    }
+    saveDraft();
+  });
 });
 const decisionTemplates: Record<
   string,
@@ -918,6 +918,7 @@ document
       optionsInput.value = template.options.join("\n");
       mindChangerInput.value = template.mind;
       $("#char-count").textContent = `${topicInput.value.length} / 1200`;
+      saveDraft();
       document
         .querySelectorAll("[data-template]")
         .forEach((item) => item.classList.remove("selected"));
@@ -980,7 +981,11 @@ $("#logout").addEventListener("click", async () => {
     await apiRequest("/api/auth/logout", { method: "POST" });
   } finally {
     history = [];
+    historyTotal = 0;
+    historyOutcomes = 0;
+    historyPage = 0;
     updateHistoryCount();
+    activeUserId = null;
     $(".app-shell").classList.add("hidden");
     showAuth("login");
     ($("#auth-view") as HTMLElement).classList.remove("hidden");
@@ -1026,6 +1031,7 @@ $("#save-criteria").addEventListener("click", (event) => {
     .map((value) => value.trim())
     .filter(Boolean)
     .slice(0, 8);
+  saveDraft();
   renderCriteria();
   criteriaDialog.close();
 });

@@ -1,6 +1,7 @@
 import json
 import os
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -20,6 +21,137 @@ import main as api  # noqa: E402
 
 
 class WorkflowSmokeTest(unittest.TestCase):
+    def test_scorecard_normalization_rejects_bad_rows_and_fills_missing_pairs(self):
+        rows, has_missing = api.normalize_scorecard_rows(
+            [
+                {"option": "B", "criterion": "Time", "score": 3, "sources": [1, True, 9]},
+                {"option": "B", "criterion": "Time", "score": 4},
+                {"option": "A", "criterion": "Cost", "score": True},
+                {"option": "A", "criterion": "Time", "score": "4"},
+                {"option": "B", "criterion": "Cost", "score": 6},
+                {"option": "Unknown", "criterion": "Cost", "score": 2},
+                {"option": "A", "criterion": "Unknown", "score": 2},
+            ],
+            ["A", "B"],
+            ["Cost", "Time"],
+            2,
+        )
+
+        self.assertTrue(has_missing)
+        self.assertEqual(
+            [(row["option"], row["criterion"], row["score"]) for row in rows],
+            [
+                ("A", "Cost", None),
+                ("A", "Time", None),
+                ("B", "Cost", None),
+                ("B", "Time", 3),
+            ],
+        )
+        self.assertEqual(rows[-1]["sources"], [1])
+
+    def test_auth_lifecycle_and_attempt_window(self):
+        def fake_digest(password, salt):
+            import hashlib
+
+            return hashlib.sha256(password.encode("utf-8") + salt).digest()
+
+        with (
+            patch.object(api, "password_digest", fake_digest),
+            TestClient(api.app) as client,
+        ):
+            signup = client.post("/api/auth/signup", json={
+                "email": "auth-lifecycle@example.org",
+                "password": "valid-password-123",
+            })
+            self.assertEqual(signup.status_code, 200, signup.text)
+            duplicate = client.post("/api/auth/signup", json={
+                "email": "AUTH-LIFECYCLE@example.org",
+                "password": "valid-password-123",
+            })
+            self.assertEqual(duplicate.status_code, 409)
+
+            invalid_login = client.post("/api/auth/login", json={
+                "email": "auth-lifecycle@example.org",
+                "password": "incorrect-password",
+            })
+            self.assertEqual(invalid_login.status_code, 401)
+            login = client.post("/api/auth/login", json={
+                "email": "auth-lifecycle@example.org",
+                "password": "valid-password-123",
+            })
+            self.assertEqual(login.status_code, 200, login.text)
+            self.assertIsNotNone(client.get("/api/auth/me").json()["user"])
+
+            client.post("/api/auth/logout")
+            self.assertIsNone(client.get("/api/auth/me").json()["user"])
+
+            expired_login = client.post("/api/auth/login", json={
+                "email": "auth-lifecycle@example.org",
+                "password": "valid-password-123",
+            })
+            self.assertEqual(expired_login.status_code, 200)
+            token = client.cookies.get(api.SESSION_COOKIE)
+            with api.connect_db() as db:
+                db.execute(
+                    "UPDATE sessions SET expires_at = ? WHERE token_hash = ?",
+                    (
+                        int(time.time()) - 1,
+                        api.hashlib.sha256(token.encode()).hexdigest(),
+                    ),
+                )
+            self.assertIsNone(client.get("/api/auth/me").json()["user"])
+
+        now = [1_700_000_000]
+        with patch.object(api.time, "time", side_effect=lambda: now[0]):
+            self.assertTrue(api.consume_auth_attempt("test-window", maximum=2))
+            self.assertTrue(api.consume_auth_attempt("test-window", maximum=2))
+            self.assertFalse(api.consume_auth_attempt("test-window", maximum=2))
+            now[0] += 900
+            self.assertTrue(api.consume_auth_attempt("test-window", maximum=2))
+
+    def test_provider_json_parse_errors_are_normalized(self):
+        import httpx
+
+        with self.assertRaisesRegex(RuntimeError, "Groq returned an invalid response"):
+            api.parse_provider_json(
+                httpx.Response(200, content=b"not-json"),
+                "Groq",
+            )
+
+        self.assertEqual(
+            api.parse_provider_json(
+                httpx.Response(200, json={"ok": True}),
+                "Groq",
+            ),
+            {"ok": True},
+        )
+
+    def test_analysis_provider_errors_use_a_stable_client_message(self):
+        async def fail_provider(*_args, **_kwargs):
+            raise RuntimeError("provider response leaked sensitive request details")
+
+        with (
+            patch.object(api, "groq_completion", fail_provider),
+            TestClient(api.app) as client,
+        ):
+            signup = client.post("/api/auth/signup", json={
+                "email": "provider-error@example.org",
+                "password": "long-enough-provider-pass",
+            })
+            self.assertEqual(signup.status_code, 200, signup.text)
+            response = client.post("/api/debate", json={
+                "topic": "Should I take the new role?",
+                "criteria": ["Growth"],
+                "options": ["Take the role", "Stay"],
+            })
+
+        self.assertEqual(response.status_code, 502)
+        self.assertEqual(
+            response.json()["detail"],
+            "An AI provider could not complete this analysis. Please try again.",
+        )
+        self.assertNotIn("sensitive request details", response.text)
+
     def test_analysis_privacy_comparison_and_proxy_ip(self):
         observed = {"queries": [], "judge_prompt": ""}
 
@@ -107,9 +239,29 @@ class WorkflowSmokeTest(unittest.TestCase):
             self.assertEqual(len(result["comparison_options"]), 2)
             saved = client.get("/api/decisions")
             self.assertEqual(saved.status_code, 200, saved.text)
+            self.assertEqual(saved.json()["total"], 1)
+            self.assertEqual(saved.json()["outcomes"], 0)
             self.assertEqual(
                 saved.json()["decisions"][0]["weighted_totals"],
                 result["weighted_totals"],
+            )
+            user_id = client.get("/api/auth/me").json()["user"]["id"]
+            with api.connect_db() as db:
+                db.execute(
+                    """INSERT INTO decisions(
+                        user_id, topic, criteria_json, pro_case, con_case, verdict,
+                        sources_json, created_at
+                    ) VALUES (?, 'Second saved decision', '[]', '', '', '', '[]', ?)""",
+                    (user_id, int(time.time()) + 1),
+                )
+            first_page = client.get("/api/decisions?limit=1&offset=0").json()
+            second_page = client.get("/api/decisions?limit=1&offset=1").json()
+            self.assertEqual(first_page["total"], 2)
+            self.assertEqual(len(first_page["decisions"]), 1)
+            self.assertEqual(len(second_page["decisions"]), 1)
+            self.assertNotEqual(
+                first_page["decisions"][0]["id"],
+                second_page["decisions"][0]["id"],
             )
 
             blank_topic = client.post("/api/debate", json={
@@ -125,6 +277,7 @@ class WorkflowSmokeTest(unittest.TestCase):
             version = client.get("/api/version")
             self.assertEqual(version.status_code, 200)
             self.assertEqual(version.json()["options"]["maximum"], 5)
+            self.assertTrue(version.json()["history"]["pagination"])
             with patch.dict(os.environ, {"GROQ_API_KEY": ""}):
                 degraded_health = client.get("/api/health")
                 self.assertEqual(degraded_health.status_code, 503)
