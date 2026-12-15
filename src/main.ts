@@ -743,8 +743,8 @@ function displayResult(result: DebateResult, save = true) {
           return `<tr data-score-option-index="${optionIndex}"><th scope="row">${escapeHtml(option)}</th>${result.criteria.map((criterion) => {
             const item = result.scorecard!.find((row) => row.option === option && row.criterion === criterion);
             const score = typeof item?.score === "number" ? Math.max(0, Math.min(5, item.score)) : null;
-            return `<td class="scorecard-matrix-cell"><span>${score === null ? "—" : `${score.toFixed(1)} / 5`}</span>${item?.reasoning ? `<details><summary>Why</summary><div>${formatText(item.reasoning, result.sources?.length ?? 0)}</div></details>` : ""}</td>`;
-          }).join("")}<td class="scorecard-weighted-total" data-weighted-option="${optionIndex}"><strong>${total?.weighted_score == null ? "No estimate" : `${total.weighted_score.toFixed(2)} / 5`}</strong><small>${total?.scored_criteria ?? 0}/${total?.total_criteria ?? result.criteria.length} criteria</small></td></tr>`;
+            return `<td class="scorecard-matrix-cell" data-label="${escapeHtml(criterion)}"><span>${score === null ? "—" : `${score.toFixed(1)} / 5`}</span>${item?.reasoning ? `<details><summary>Why</summary><div>${formatText(item.reasoning, result.sources?.length ?? 0)}</div></details>` : ""}</td>`;
+          }).join("")}<td class="scorecard-weighted-total" data-label="Weighted total" data-weighted-option="${optionIndex}"><strong>${total?.weighted_score == null ? "No estimate" : `${total.weighted_score.toFixed(2)} / 5`}</strong><small>${total?.scored_criteria ?? 0}/${total?.total_criteria ?? result.criteria.length} criteria</small></td></tr>`;
         }).join("")}</tbody></table></div></section>`
       : "";
     const triggersHtml = result.change_triggers?.length

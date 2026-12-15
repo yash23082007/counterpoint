@@ -2038,7 +2038,7 @@ dialog {
 }
 .option-fields { display: block; }
 .option-fields textarea { width: 100%; }
-.decision-panels { display: grid; gap: 12px; margin: 14px 0; }
+.decision-panels { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; margin: 14px 0; }
 .scorecard-panel,
 .scenario-panel,
 .change-triggers,
@@ -2173,7 +2173,17 @@ dialog {
 :root[data-theme="dark"] .inline-citation {
   color: var(--green);
 }
+:root[data-theme="dark"] .verdict-copy strong,
+:root[data-theme="dark"] .argument-copy strong {
+  color: var(--ink);
+}
+:root[data-theme="dark"] .scorecard-note {
+  background: #20211b;
+  color: var(--muted);
+}
 .scorecard-table-wrap {
+  max-width: 100%;
+  min-width: 0;
   overflow-x: auto;
 }
 .scorecard-matrix {
@@ -2187,9 +2197,14 @@ dialog {
   padding: 9px 10px;
   text-align: center;
   vertical-align: top;
+  overflow-wrap: anywhere;
 }
 .scorecard-matrix th:first-child {
   min-width: 150px;
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  background: var(--paper);
   text-align: left;
 }
 .scorecard-matrix-cell details {
@@ -2223,4 +2238,63 @@ dialog {
 }
 :root[data-theme="dark"] .scorecard-weighted-total strong {
   color: var(--green);
+}
+@media (max-width: 650px) {
+  .scorecard-table-wrap {
+    overflow: visible;
+    border: 0;
+  }
+  .scorecard-matrix {
+    display: block;
+    min-width: 0;
+  }
+  .scorecard-matrix thead {
+    display: none;
+  }
+  .scorecard-matrix tbody {
+    display: grid;
+    gap: 12px;
+  }
+  .scorecard-matrix tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    padding: 12px;
+    border: 1px solid var(--line);
+    background: var(--paper);
+  }
+  .scorecard-matrix th:first-child {
+    position: static;
+    grid-column: 1 / -1;
+    min-width: 0;
+    padding: 0 0 8px;
+    background: var(--paper);
+  }
+  .scorecard-matrix td {
+    min-width: 0;
+    padding: 8px;
+    border: 1px solid var(--line);
+  }
+  .scorecard-matrix-cell::before {
+    display: block;
+    margin-bottom: 5px;
+    color: var(--muted);
+    content: attr(data-label);
+    font-size: 12px;
+  }
+  .scorecard-matrix-cell details > div {
+    min-width: 0;
+    max-width: 100%;
+  }
+  .scorecard-weighted-total {
+    grid-column: 1 / -1;
+    background: var(--mist);
+  }
+  .scorecard-weighted-total::before {
+    display: block;
+    margin-bottom: 4px;
+    color: var(--muted);
+    content: attr(data-label);
+    font-size: 12px;
+  }
 }

@@ -5,14 +5,11 @@ Research options, challenge assumptions, weigh trade-offs, and learn from outcom
 
 **Live demo:** [counterpoint-orpin.vercel.app](https://counterpoint-orpin.vercel.app/)
 
-<!-- Add the demo GIF and sample brief image at the paths below. -->
+<!-- TODO: add a demo GIF at docs/images/demo.gif. -->
+<!-- TODO: add a sample brief screenshot at docs/images/sample-brief.png. -->
 
-![Counterpoint demo GIF](docs/images/demo.gif)
-
-![Sample decision brief](docs/images/sample-brief.png)
-
-[![CI](https://img.shields.io/github/actions/workflow/status/yash23082007/Dialectica/ci.yml?label=CI)](https://github.com/yash23082007/Dialectica/actions/workflows/ci.yml)
-[![License](https://img.shields.io/badge/license-not%20specified-lightgrey)](https://github.com/yash23082007/Dialectica)
+[![CI](https://img.shields.io/github/actions/workflow/status/yash23082007/counterpoint/ci.yml?label=CI)](https://github.com/yash23082007/counterpoint/actions/workflows/ci.yml)
+[![License](https://img.shields.io/badge/license-not%20specified-lightgrey)](https://github.com/yash23082007/counterpoint)
 
 Counterpoint helps people compare options, challenge assumptions, and learn from outcomes. It combines live web research, opposing arguments, red-team analysis, weighted criteria, scenario testing, and outcome tracking in one workflow.
 
@@ -59,13 +56,13 @@ Measured locally on **Windows (OS build 10.0.26300), PowerShell 5.1, Node.js 24.
 
 | Metric | Measured result |
 |---|---:|
-| `npm run build` wall time | 3.96 s |
-| Vite build duration | 559 ms |
-| JavaScript bundle, before compression | 45.26 KB |
-| CSS bundle, before compression | 41.91 KB |
-| Generated `dist/` output | 106,773 bytes across 5 files |
-| Backend unittest suite | 1 test discovered; 1.450 s test-runner time |
-| `python -m unittest discover -s backend -p "test_*.py" -v` wall time | 3.50 s |
+| `npm run build` wall time | 2.81 s |
+| Vite build duration | 241 ms |
+| JavaScript bundle, before compression | 47.95 KB |
+| CSS bundle, before compression | 43.43 KB |
+| Generated `dist/` output | 110,987 bytes across 5 files |
+| Backend unittest suite | 3 tests discovered; 1.964 s test-runner time |
+| `python -m unittest discover -s backend -p "test_*.py" -v` wall time | 3.29 s |
 | SQLite connection timeout | 10 s |
 | Provider request timeout | 90 s |
 
