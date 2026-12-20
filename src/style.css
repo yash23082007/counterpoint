@@ -3077,3 +3077,42 @@ dialog {
     font-size: 12px;
   }
 }
+
+.frame-suggest {
+  display: inline-block;
+  margin-top: 8px;
+  color: var(--accent, #3d6b4f);
+  font-size: 11px;
+}
+
+.frame-suggest:hover {
+  color: var(--ink);
+}
+
+#frame-results {
+  max-height: 260px;
+  overflow-y: auto;
+  margin-bottom: 14px;
+}
+
+#frame-results .frame-section {
+  margin-bottom: 12px;
+}
+
+#frame-results .frame-section p {
+  margin: 4px 0 0;
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+#frame-results .frame-section ul {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+#frame-options {
+  width: 100%;
+  resize: vertical;
+}

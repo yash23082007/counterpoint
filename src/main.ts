@@ -119,7 +119,7 @@ app.innerHTML = `
         <div class="input-meta"><span>Be as specific as you like. Your topic is sent to the AI and search providers to generate this analysis.</span><span id="char-count">0 / 1200</span></div>
         <div class="decision-setup">
           <div class="setup-heading"><span class="setup-index">A</span><div><strong>Name the paths you’re weighing</strong><small>Optional. Add 2–5 options, one per line. If left blank, the analysis compares proceeding with the proposed choice against not proceeding.</small></div></div>
-          <div class="option-fields"><textarea id="options-input" rows="3" maxlength="510" placeholder="Option A&#10;Option B&#10;Wait and do nothing for now"></textarea></div>
+          <div class="option-fields"><textarea id="options-input" rows="3" maxlength="510" placeholder="Option A&#10;Option B&#10;Wait and do nothing for now"></textarea><button type="button" class="text-btn frame-suggest" id="suggest-options">Not sure about the options? Suggest paths →</button></div>
         </div>
         <div class="decision-setup mode-quick" id="setup-quick">
           <div class="quick-priorities"><span>Suggested priorities</span><div class="priority-chips"></div></div>
@@ -162,6 +162,7 @@ app.innerHTML = `
   <dialog id="sample-dialog" aria-labelledby="sample-brief-title"><form method="dialog" class="dialog-card sample-card"><button class="dialog-close" aria-label="Close sample brief">×</button>${sampleBriefMarkup(sampleBriefData)}</form></dialog>
   <dialog id="password-dialog" aria-labelledby="password-title"><div class="dialog-card"><button class="dialog-close" id="close-password-dialog" aria-label="Close">×</button><span class="eyebrow">ACCOUNT SECURITY</span><h2 id="password-title">Change password</h2><form id="password-form"><label for="current-password">Current password</label><input id="current-password" type="password" autocomplete="current-password" required maxlength="128"><label for="new-password">New password</label><input id="new-password" type="password" autocomplete="new-password" minlength="12" required maxlength="128"><label for="confirm-new-password">Confirm new password</label><input id="confirm-new-password" type="password" autocomplete="new-password" minlength="12" required maxlength="128"><div class="auth-error" id="password-error" role="alert"></div><div class="dialog-actions"><button type="button" class="cancel-button" id="cancel-password">Cancel</button><button type="submit" class="save-button">Update password</button></div></form><p class="help-note">Use at least 12 characters. Other signed-in sessions will be signed out.</p></div></dialog>
   <dialog id="account-dialog" aria-labelledby="account-title"><div class="dialog-card"><button class="dialog-close" id="close-account-dialog" aria-label="Close">×</button><span class="eyebrow">YOUR ACCOUNT</span><h2 id="account-title">Account &amp; data</h2><p class="dialog-card-desc">Export everything Counterpoint stores for you, change your password, or permanently delete your account.</p><div class="dialog-actions account-dialog-actions"><button type="button" class="secondary-button" id="mobile-export-data">Export my data</button><button type="button" class="secondary-button" id="mobile-change-password">Change password</button><button type="button" class="secondary-button account-danger" id="mobile-delete-account">Delete account</button></div></div></dialog>
+  <dialog id="frame-dialog" aria-labelledby="frame-title"><div class="dialog-card"><button class="dialog-close" id="close-frame-dialog" aria-label="Close">×</button><span class="eyebrow">SUGGESTED PATHS</span><h2 id="frame-title">Ways to frame this decision</h2><div id="frame-results"><p class="scorecard-note">Thinking…</p></div><label for="frame-options" class="field-label">Suggested options — edit before using</label><textarea id="frame-options" rows="4" maxlength="510"></textarea><div class="auth-error" id="frame-error" role="alert"></div><div class="dialog-actions"><button type="button" class="cancel-button" id="cancel-frame">Cancel</button><button type="button" class="save-button" id="use-frame-options">Use these options</button></div><p class="help-note">These are AI-suggested starting points, not verified facts. Review and edit them before running the analysis.</p></div></dialog>
 `;
 
 const themeMeta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
@@ -1584,6 +1585,70 @@ $("#close-account-dialog")?.addEventListener("click", () => accountDialog.close(
 $("#mobile-change-password")?.addEventListener("click", () => {
   accountDialog.close();
   $("#change-password").click();
+});
+
+interface FrameSuggestion {
+  decision_frame: string;
+  critical_unknowns: string[];
+  research_angles: string[];
+  suggested_options: string[];
+}
+
+$("#suggest-options").addEventListener("click", async () => {
+  const errorEl = $("#frame-error");
+  const resultsEl = $("#frame-results");
+  const optionsEl = $("#frame-options") as HTMLTextAreaElement;
+  errorEl.textContent = "";
+  optionsEl.value = "";
+  resultsEl.innerHTML = '<p class="scorecard-note">Thinking…</p>';
+  (document.querySelector("#frame-dialog") as HTMLDialogElement).showModal();
+  if (topicInput.value.trim().length < 12) {
+    errorEl.textContent = "Describe your decision first — the framer needs a real question.";
+    resultsEl.innerHTML = "";
+    return;
+  }
+  try {
+    const response = await fetch("/api/frame", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        topic: topicInput.value.trim(),
+        criteria,
+        context: decisionContextInput.value.trim(),
+        mind_changer: mindChangerInput.value.trim(),
+      }),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      errorEl.textContent = (data as { detail?: string }).detail || "The framing step failed. Please try again.";
+      resultsEl.innerHTML = "";
+      return;
+    }
+    const frame = data as FrameSuggestion;
+    const listHtml = (items: string[]) => items.length ? `<ul>${items.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul>` : "";
+    resultsEl.innerHTML = `
+      ${frame.decision_frame ? `<div class="frame-section"><span class="argument-label">DECISION FRAME</span><p>${escapeHtml(frame.decision_frame)}</p></div>` : ""}
+      ${frame.critical_unknowns.length ? `<div class="frame-section"><span class="argument-label">CRITICAL UNKNOWNS</span>${listHtml(frame.critical_unknowns)}</div>` : ""}
+      ${frame.research_angles.length ? `<div class="frame-section"><span class="argument-label">RESEARCH ANGLES</span>${listHtml(frame.research_angles)}</div>` : ""}
+    `;
+    optionsEl.value = frame.suggested_options.join("\n");
+  } catch {
+    errorEl.textContent = "Could not reach the server. Check your connection and try again.";
+    resultsEl.innerHTML = "";
+  }
+});
+
+const frameDialog = $("#frame-dialog") as HTMLDialogElement;
+$("#close-frame-dialog")?.addEventListener("click", () => frameDialog.close());
+$("#cancel-frame")?.addEventListener("click", () => frameDialog.close());
+$("#use-frame-options")?.addEventListener("click", () => {
+  const optionsEl = $("#frame-options") as HTMLTextAreaElement;
+  if (optionsEl.value.trim()) {
+    optionsInput.value = optionsEl.value.trim();
+    saveDraft();
+    renderSetupPreview();
+  }
+  frameDialog.close();
 });
 
 void apiRequest<{ user: { id: number; email: string } | null }>("/api/auth/me")

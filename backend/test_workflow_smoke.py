@@ -304,6 +304,52 @@ class WorkflowSmokeTest(unittest.TestCase):
         })
         self.assertEqual(api.request_ip(trusted_request), "203.0.113.77")
 
+    def test_frame_endpoint_returns_sanitized_suggestions(self):
+        async def fake_groq(_client, _system, _prompt, json_mode=False):
+            self.assertTrue(json_mode)
+            return json.dumps({
+                "decision_frame": "Choose between two paths.",
+                "critical_unknowns": ["Budget ceiling", "Budget ceiling", "  "],
+                "research_angles": ["Local cost of living"],
+                "suggested_options": [
+                    "Move to the new city",
+                    "move to the new city",
+                    "Stay and renegotiate",
+                    "Wait six months and revisit",
+                    "Option five",
+                    "Option six",
+                ],
+            })
+
+        with (
+            patch.object(api, "groq_completion", fake_groq),
+            TestClient(api.app) as client,
+        ):
+            signup = client.post("/api/auth/signup", json={
+                "email": "frame@example.org",
+                "password": "long-enough-frame-pass",
+            })
+            self.assertEqual(signup.status_code, 200, signup.text)
+            response = client.post("/api/frame", json={
+                "topic": "Should I relocate for a new job?",
+                "criteria": ["Cost", "Growth"],
+            })
+
+        self.assertEqual(response.status_code, 200, response.text)
+        result = response.json()
+        self.assertEqual(result["decision_frame"], "Choose between two paths.")
+        self.assertEqual(result["critical_unknowns"], ["Budget ceiling"])
+        self.assertEqual(
+            result["suggested_options"],
+            [
+                "Move to the new city",
+                "Stay and renegotiate",
+                "Wait six months and revisit",
+                "Option five",
+                "Option six",
+            ],
+        )
+
     def test_learning_review_passes_records_as_prompt_not_image(self):
         observed = {}
 
