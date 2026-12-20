@@ -88,12 +88,12 @@ export function formatText(text: string, sourceCount = 0) {
     const namedHeading = line
       .replace(/:$/, "")
       .match(
-        /^(Bottom line|Recommendation|Key unknowns?|What could change[^:]*|Next step|Assumptions?)$/i,
+        /^(Bottom line|Recommendation|Key unknowns?|What could change[^:]*|Next step|Assumptions?|Evidence|Inference|Fault line)$/i,
       );
     if (namedHeading) {
       flushParagraph();
       flushList();
-      blocks.push(`<h4>${inline(namedHeading[1])}</h4>`);
+      blocks.push(`<h4 class="section-label">${inline(namedHeading[1])}</h4>`);
       continue;
     }
     const item =

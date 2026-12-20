@@ -27,4 +27,11 @@ describe("renderText", () => {
     expect(html).toContain("<ol><li>First</li><li>Second</li></ol>");
     expect(html).toContain('<td data-label="&lt;Option&gt;">A</td>');
   });
+
+  it("renders section labels for Evidence, Inference, and Fault line", () => {
+    const html = formatText("Evidence\nInference\nFault line");
+    expect(html).toContain('<h4 class="section-label">Evidence</h4>');
+    expect(html).toContain('<h4 class="section-label">Inference</h4>');
+    expect(html).toContain('<h4 class="section-label">Fault line</h4>');
+  });
 });

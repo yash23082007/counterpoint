@@ -127,6 +127,7 @@ def initialize_db():
             "evidence_json": "TEXT NOT NULL DEFAULT '[]'",
             "analysis_json": "TEXT NOT NULL DEFAULT '{}'",
             "outcome_json": "TEXT NOT NULL DEFAULT '{}'",
+            "revisit_at": "INTEGER",
         }.items():
             if column not in decision_columns:
                 db.execute(f"ALTER TABLE decisions ADD COLUMN {column} {definition}")
@@ -160,6 +161,21 @@ def consume_auth_attempt(bucket: str, maximum: int = 8, window: int = 900) -> bo
         return True
 
 
+QUOTA_LIMITS = {
+    "decision-analysis": (6, 60 * 60),
+    "scenario-reassessment": (20, 60 * 60),
+    "learning-review": (4, 24 * 60 * 60),
+}
+
+
+def peek_request_limit(bucket: str):
+    with connect_db() as db:
+        return db.execute(
+            "SELECT window_started, attempts FROM request_limits WHERE bucket = ?",
+            (bucket,),
+        ).fetchone()
+
+
 def consume_request_limit(bucket: str, maximum: int, window: int) -> bool:
     now = int(time.time())
     with connect_db() as db:
@@ -185,6 +201,11 @@ def consume_request_limit(bucket: str, maximum: int, window: int) -> bool:
 
 
 def enforce_user_rate_limit(user_id: int, action: str, maximum: int, window: int):
+    if action not in QUOTA_LIMITS:
+        raise ValueError(f"Unknown rate-limited action: {action}")
+    expected_maximum, expected_window = QUOTA_LIMITS[action]
+    if (maximum, window) != (expected_maximum, expected_window):
+        raise ValueError(f"Quota mismatch for action: {action}")
     bucket = f"{action}:user:{user_id}"
     if not consume_request_limit(bucket, maximum, window):
         duration = (
@@ -304,6 +325,10 @@ class OutcomeRequest(BaseModel):
     source_trust: int | None = Field(default=None, ge=1, le=5)
 
 
+class RevisitRequest(BaseModel):
+    revisit_at: int | None = Field(default=None, ge=0, le=4102444800)
+
+
 class SignupRequest(BaseModel):
     email: str = Field(min_length=3, max_length=254)
     password: str = Field(min_length=12, max_length=128)
@@ -395,6 +420,51 @@ async def logout(request: Request, response: Response):
     return {"ok": True}
 
 
+def serialize_decision(row) -> dict:
+    analysis = json.loads(row["analysis_json"])
+    criteria = json.loads(row["criteria_json"])
+    options = json.loads(row["options_json"])
+    comparison_options = analysis.get(
+        "comparison_options", analysis.get("options", options)
+    )
+    weights = analysis.get("weights", {})
+    scorecard = analysis.get("scorecard", [])
+    weighted_totals = analysis.get("weighted_totals")
+    if not isinstance(weighted_totals, list):
+        weighted_totals = calculate_weighted_totals(
+            comparison_options, criteria, weights, scorecard
+        )
+    return {
+        "id": row["id"],
+        "topic": row["topic"],
+        "criteria": criteria,
+        "for": row["pro_case"],
+        "against": row["con_case"],
+        "verdict": row["verdict"],
+        "sources": json.loads(row["sources_json"]),
+        "options": options,
+        "mind_changer": row["mind_changer"],
+        "evidence": json.loads(row["evidence_json"]),
+        "analysis": analysis,
+        "red_team": analysis.get("red_team", ""),
+        "context": analysis.get("context", ""),
+        "weights": weights,
+        "image_analysis": analysis.get("image_analysis", ""),
+        "image_name": analysis.get("image_name", ""),
+        "framing": analysis.get("framing", ""),
+        "research_review": analysis.get("research_review", ""),
+        "scorecard": scorecard,
+        "weighted_totals": weighted_totals,
+        "comparison_options": comparison_options,
+        "confidence": analysis.get("confidence", "Medium"),
+        "change_triggers": analysis.get("change_triggers", []),
+        "scenarios": analysis.get("scenarios", []),
+        "outcome": json.loads(row["outcome_json"]),
+        "revisit_at": row["revisit_at"],
+        "created_at": row["created_at"],
+    }
+
+
 @app.get("/api/decisions")
 async def list_decisions(request: Request, limit: int = 20, offset: int = 0):
     user = require_user(request)
@@ -408,55 +478,93 @@ async def list_decisions(request: Request, limit: int = 20, offset: int = 0):
         ).fetchone()[0]
         rows = db.execute(
             """SELECT id, topic, criteria_json, pro_case, con_case, verdict, sources_json,
-            options_json, mind_changer, evidence_json, analysis_json, outcome_json, created_at
+            options_json, mind_changer, evidence_json, analysis_json, outcome_json, created_at,
+            revisit_at
             FROM decisions WHERE user_id = ? ORDER BY created_at DESC, id DESC
             LIMIT ? OFFSET ?""",
             (user["id"], min(max(limit, 1), 100), max(offset, 0)),
         ).fetchall()
-    decisions = []
-    for row in rows:
-        analysis = json.loads(row["analysis_json"])
-        criteria = json.loads(row["criteria_json"])
-        options = json.loads(row["options_json"])
-        comparison_options = analysis.get(
-            "comparison_options", analysis.get("options", options)
-        )
-        weights = analysis.get("weights", {})
-        scorecard = analysis.get("scorecard", [])
-        weighted_totals = analysis.get("weighted_totals")
-        if not isinstance(weighted_totals, list):
-            weighted_totals = calculate_weighted_totals(
-                comparison_options, criteria, weights, scorecard
+    return {
+        "decisions": [serialize_decision(row) for row in rows],
+        "total": total,
+        "outcomes": outcomes,
+    }
+
+
+@app.get("/api/me/export")
+async def export_account_data(request: Request):
+    user = require_user(request)
+    with connect_db() as db:
+        account = db.execute(
+            "SELECT email, created_at FROM users WHERE id = ?", (user["id"],)
+        ).fetchone()
+        rows = db.execute(
+            """SELECT id, topic, criteria_json, pro_case, con_case, verdict, sources_json,
+            options_json, mind_changer, evidence_json, analysis_json, outcome_json, created_at,
+            revisit_at
+            FROM decisions WHERE user_id = ? ORDER BY created_at DESC, id DESC""",
+            (user["id"],),
+        ).fetchall()
+    return {
+        "exported_at": int(time.time()),
+        "account": {
+            "email": account["email"] if account else user["email"],
+            "created_at": account["created_at"] if account else None,
+        },
+        "decisions": [serialize_decision(row) for row in rows],
+    }
+
+
+@app.delete("/api/me")
+async def delete_account(request: Request, response: Response):
+    user = require_user(request)
+    with connect_db() as db:
+        db.execute("DELETE FROM users WHERE id = ?", (user["id"],))
+    response.delete_cookie(
+        SESSION_COOKIE, httponly=True, secure=COOKIE_SECURE, samesite="strict", path="/"
+    )
+    return {"ok": True}
+
+
+class PasswordChangeRequest(BaseModel):
+    current_password: str = Field(min_length=1, max_length=128)
+    new_password: str = Field(min_length=12, max_length=128)
+
+
+@app.post("/api/auth/password")
+async def change_password(req: PasswordChangeRequest, request: Request):
+    user = require_user(request)
+    with connect_db() as db:
+        row = db.execute(
+            "SELECT password_salt, password_hash FROM users WHERE id = ?",
+            (user["id"],),
+        ).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Account not found.")
+        salt = bytes.fromhex(row["password_salt"])
+        expected = bytes.fromhex(row["password_hash"])
+        actual = password_digest(req.current_password, salt)
+        if not hmac.compare_digest(actual, expected):
+            raise HTTPException(
+                status_code=401, detail="Current password is incorrect."
             )
-        decisions.append({
-            "id": row["id"],
-            "topic": row["topic"],
-            "criteria": criteria,
-            "for": row["pro_case"],
-            "against": row["con_case"],
-            "verdict": row["verdict"],
-            "sources": json.loads(row["sources_json"]),
-            "options": options,
-            "mind_changer": row["mind_changer"],
-            "evidence": json.loads(row["evidence_json"]),
-            "analysis": analysis,
-            "red_team": analysis.get("red_team", ""),
-            "context": analysis.get("context", ""),
-            "weights": weights,
-            "image_analysis": analysis.get("image_analysis", ""),
-            "image_name": analysis.get("image_name", ""),
-            "framing": analysis.get("framing", ""),
-            "research_review": analysis.get("research_review", ""),
-            "scorecard": scorecard,
-            "weighted_totals": weighted_totals,
-            "comparison_options": comparison_options,
-            "confidence": analysis.get("confidence", "Medium"),
-            "change_triggers": analysis.get("change_triggers", []),
-            "scenarios": analysis.get("scenarios", []),
-            "outcome": json.loads(row["outcome_json"]),
-            "created_at": row["created_at"],
-        })
-    return {"decisions": decisions, "total": total, "outcomes": outcomes}
+        new_salt = secrets.token_bytes(16)
+        db.execute(
+            "UPDATE users SET password_salt = ?, password_hash = ? WHERE id = ?",
+            (
+                new_salt.hex(),
+                password_digest(req.new_password, new_salt).hex(),
+                user["id"],
+            ),
+        )
+        token = request.cookies.get(SESSION_COOKIE)
+        if token:
+            current_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
+            db.execute(
+                "DELETE FROM sessions WHERE user_id = ? AND token_hash != ?",
+                (user["id"], current_hash),
+            )
+    return {"ok": True}
 
 
 @app.delete("/api/decisions")
@@ -465,6 +573,34 @@ async def clear_decisions(request: Request):
     with connect_db() as db:
         db.execute("DELETE FROM decisions WHERE user_id = ?", (user["id"],))
     return {"ok": True}
+
+
+@app.delete("/api/decisions/{decision_id}")
+async def delete_decision(decision_id: int, request: Request):
+    user = require_user(request)
+    with connect_db() as db:
+        result = db.execute(
+            "DELETE FROM decisions WHERE id = ? AND user_id = ?",
+            (decision_id, user["id"]),
+        )
+        if not result.rowcount:
+            raise HTTPException(status_code=404, detail="Decision not found.")
+    return {"ok": True}
+
+
+@app.patch("/api/decisions/{decision_id}/revisit")
+async def set_revisit_date(
+    decision_id: int, payload: RevisitRequest, request: Request
+):
+    user = require_user(request)
+    with connect_db() as db:
+        result = db.execute(
+            "UPDATE decisions SET revisit_at = ? WHERE id = ? AND user_id = ?",
+            (payload.revisit_at, decision_id, user["id"]),
+        )
+        if not result.rowcount:
+            raise HTTPException(status_code=404, detail="Decision not found.")
+    return {"revisit_at": payload.revisit_at}
 
 
 @app.patch("/api/decisions/{decision_id}/outcome")
@@ -499,7 +635,7 @@ async def reassess_scenario(
     decision_id: int, payload: ScenarioRequest, request: Request
 ):
     user = require_user(request)
-    enforce_user_rate_limit(user["id"], "scenario-reassessment", 20, 60 * 60)
+    enforce_user_rate_limit(user["id"], "scenario-reassessment", *QUOTA_LIMITS["scenario-reassessment"])
     with connect_db() as db:
         row = db.execute(
             "SELECT * FROM decisions WHERE id = ? AND user_id = ?",
@@ -565,7 +701,7 @@ async def reassess_scenario(
 @app.post("/api/decisions/learning-review")
 async def learning_review(request: Request):
     user = require_user(request)
-    enforce_user_rate_limit(user["id"], "learning-review", 4, 24 * 60 * 60)
+    enforce_user_rate_limit(user["id"], "learning-review", *QUOTA_LIMITS["learning-review"])
     with connect_db() as db:
         rows = db.execute(
             """SELECT topic, criteria_json, verdict, sources_json, outcome_json,
@@ -657,10 +793,31 @@ async def version():
     }
 
 
+@app.get("/api/quota")
+async def quota_status(request: Request):
+    user = require_user(request)
+    now = int(time.time())
+    quotas = {}
+    for action, (maximum, window) in QUOTA_LIMITS.items():
+        used = 0
+        resets_at = None
+        record = peek_request_limit(f"{action}:user:{user['id']}")
+        if record and now - record["window_started"] < window:
+            used = record["attempts"]
+            resets_at = record["window_started"] + window
+        quotas[action] = {
+            "limit": maximum,
+            "used": used,
+            "remaining": max(0, maximum - used),
+            "resets_at": resets_at,
+        }
+    return {"quotas": quotas}
+
+
 @app.post("/api/debate")
 async def debate(req: DebateRequest, request: Request):
     user = require_user(request)
-    enforce_user_rate_limit(user["id"], "decision-analysis", 6, 60 * 60)
+    enforce_user_rate_limit(user["id"], "decision-analysis", *QUOTA_LIMITS["decision-analysis"])
     if (
         not os.getenv("GROQ_API_KEY")
         or not os.getenv("GEMINI_API_KEY")

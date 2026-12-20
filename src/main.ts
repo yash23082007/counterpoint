@@ -1,6 +1,9 @@
 import "./style.css";
+import "./landing.css";
 import { apiRequest, formatApiError } from "./api";
 import { escapeHtml, formatText } from "./renderText";
+import { landingMarkup, sampleBriefMarkup, sampleBriefData } from "./landing";
+import { observatoryMarkup, type ObservatoryPath } from "./observatory";
 
 type DebateResult = {
   id?: number;
@@ -15,6 +18,7 @@ type DebateResult = {
   analysis?: Record<string, unknown>;
   red_team?: string;
   outcome?: { choice: string; notes?: string; usefulness?: string; source_trust?: number | null; updated_at?: number };
+  revisit_at?: number | null;
   image_analysis?: string;
   image_name?: string;
   framing?: string;
@@ -61,8 +65,10 @@ let historyOutcomes = 0;
 let historyPage = 0;
 const HISTORY_PAGE_SIZE = 20;
 let activeUserId: number | null = null;
+let activeAnalysisController: AbortController | null = null;
 app.innerHTML = `
-  <section class="auth-view" id="auth-view">
+  ${landingMarkup()}
+  <section class="auth-view hidden" id="auth-view">
     <div class="auth-panel">
       <button type="button" class="theme-toggle auth-theme-toggle" aria-label="Switch to light theme" title="Switch to light theme">☼ Light</button>
       <div class="brand auth-brand"><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M4.5 7.5h13m0 0-3-3m3 3-3 3M19.5 16.5h-13m0 0 3-3m-3 3 3 3"/></svg></span><span>Counterpoint</span></div>
@@ -93,20 +99,33 @@ app.innerHTML = `
       <button class="nav-item" id="show-history"><span>◷</span> Decision history <span class="history-count"></span></button>
       <div class="side-label criteria-label">Your criteria <button id="edit-criteria" class="tiny-button" aria-label="Edit criteria">Edit</button></div>
       <div class="criteria-list"></div>
+      <div class="side-label">Account</div>
+      <div class="account-actions">
+        <button class="nav-item" id="export-data"><span>⇩</span> Export my data</button>
+        <button class="nav-item" id="change-password"><span>⚿</span> Change password</button>
+        <button class="nav-item account-danger" id="delete-account"><span>✕</span> Delete account</button>
+      </div>
     </aside>
     <main class="main-content">
-      <nav class="mobile-nav" aria-label="Workspace navigation"><button type="button" data-mobile-action="new" aria-current="page"><span aria-hidden="true">✳</span><b>New</b></button><button type="button" data-mobile-action="history"><span aria-hidden="true">◷</span><b>History</b></button><button type="button" data-mobile-action="criteria"><span aria-hidden="true">☷</span><b>Criteria</b></button></nav>
+      <nav class="mobile-nav" aria-label="Workspace navigation"><button type="button" data-mobile-action="new" aria-current="page"><span aria-hidden="true">✳</span><b>New</b></button><button type="button" data-mobile-action="history"><span aria-hidden="true">◷</span><b>History</b></button><button type="button" data-mobile-action="criteria"><span aria-hidden="true">☷</span><b>Criteria</b></button><button type="button" data-mobile-action="account"><span aria-hidden="true">◉</span><b>Account</b></button></nav>
       <header class="topbar"><div class="breadcrumb">Decisions <span>/</span> <b>New decision</b></div><div class="top-actions"><span id="user-email" class="user-email"></span><button class="text-btn" id="logout">Sign out</button><button class="text-btn" id="how-it-works">How it works <span>↗</span></button><button type="button" class="theme-toggle" aria-label="Switch to light theme" title="Switch to light theme">☼ Light</button></div></header>
       <section class="intro"><div class="eyebrow"><span class="pulse"></span> EVIDENCE-LED DECISIONS</div><h1>Think it through.<br><em>Then decide.</em></h1><p>Put a real decision on trial. The team compares each path against your criteria<br class="desktop-only"> before a judge weighs the trade-offs.</p></section>
       <section class="decision-card" id="decision-card">
         <div class="card-heading"><div><span class="step-number">01</span><h2>What are you deciding?</h2></div></div>
-        <div class="decision-prompts"><span>START WITH A COMMON CHOICE</span><div><button type="button" data-template="career">A career move</button><button type="button" data-template="home">Where to live</button><button type="button" data-template="purchase">Buy or wait</button></div></div>
+        <div class="decision-prompts"><span>START WITH A COMMON CHOICE</span><div><button type="button" data-template="career">A career move</button><button type="button" data-template="home">Where to live</button><button type="button" data-template="money">Buy or wait</button><button type="button" data-template="work">Work priority</button><button type="button" data-template="study">Study path</button><button type="button" data-template="unsure">Not sure yet</button></div></div>
+        <div class="setup-mode"><span>SETUP MODE</span><div><button type="button" data-mode="quick" class="mode-toggle selected">Quick start</button><button type="button" data-mode="full" class="mode-toggle">More context</button></div></div>
         <label class="field-label" for="topic">Describe the decision you’re facing</label>
         <textarea id="topic" rows="3" maxlength="1200" placeholder="e.g. Should I leave my stable job to join an early-stage startup?"></textarea>
         <div class="input-meta"><span>Be as specific as you like. Your topic is sent to the AI and search providers to generate this analysis.</span><span id="char-count">0 / 1200</span></div>
         <div class="decision-setup">
-          <div class="setup-heading"><span class="setup-index">A</span><div><strong>Name the paths you’re weighing</strong><small>Optional. Add 2–5 options, one per line. Include “wait” or “do nothing” if useful.</small></div></div>
-          <div class="option-fields"><textarea id="options-input" rows="3" maxlength="510" placeholder="Buy in Jaipur&#10;Buy in Delhi&#10;Wait and save"></textarea></div>
+          <div class="setup-heading"><span class="setup-index">A</span><div><strong>Name the paths you’re weighing</strong><small>Optional. Add 2–5 options, one per line. If left blank, the analysis compares proceeding with the proposed choice against not proceeding.</small></div></div>
+          <div class="option-fields"><textarea id="options-input" rows="3" maxlength="510" placeholder="Option A&#10;Option B&#10;Wait and do nothing for now"></textarea></div>
+        </div>
+        <div class="decision-setup mode-quick" id="setup-quick">
+          <div class="quick-priorities"><span>Suggested priorities</span><div class="priority-chips"></div></div>
+          <p class="setup-note">You can add or edit priorities in the sidebar.</p>
+        </div>
+        <div class="decision-setup mode-full hidden" id="setup-full">
           <label class="field-label mind-label" for="mind-changer">What would change your mind?</label>
           <input id="mind-changer" maxlength="400" placeholder="e.g. A commute under 30 minutes, or a lower monthly payment">
           <label class="field-label mind-label" for="decision-context">What should the team know about your situation?</label>
@@ -117,12 +136,22 @@ app.innerHTML = `
         <div class="card-divider"></div>
         <div class="criteria-heading"><div><span class="step-number">02</span><h2>What matters most?</h2></div><span class="criteria-hint">Edit criteria in the sidebar</span></div>
         <div class="selected-criteria"></div>
+        <div class="setup-preview hidden" id="setup-preview">
+          <div class="preview-heading"><span>YOUR SETUP</span><button type="button" class="preview-edit" id="preview-edit">Edit</button></div>
+          <div class="preview-section"><span class="preview-label">Decision</span><div class="preview-value" id="preview-topic"></div></div>
+          <div class="preview-section"><span class="preview-label">Paths</span><div class="preview-options" id="preview-options"></div></div>
+          <div class="preview-section"><span class="preview-label">Priorities</span><div class="preview-value" id="preview-priorities"></div></div>
+          <div class="preview-section hidden" id="preview-mind-section"><span class="preview-label">What would change your mind</span><div class="preview-value" id="preview-mind-changer"></div></div>
+          <div class="preview-section hidden" id="preview-context-section"><span class="preview-label">Context</span><div class="preview-value" id="preview-context"></div></div>
+          <div class="preview-section hidden" id="preview-image-section"><span class="preview-label">Visual evidence</span><div class="preview-value" id="preview-image"></div></div>
+        </div>
         <div class="form-error" id="form-error" role="alert"></div>
         <button class="start-button" id="start-debate"><span class="button-copy">Start the debate</span><span class="button-arrow">→</span></button>
         <div class="privacy-foot">Your topic and criteria go to Tavily search. Decision details and context go to AI providers. Images go to Gemini, not web search; image bytes are not saved by this app, but their filename and analysis are. Saved analyses and outcome notes stay with your account.</div>
+        <div class="quota-note" id="quota-note" role="status"></div>
         <div class="deployment-warning hidden" id="deployment-warning" role="status"></div>
       </section>
-      <section class="loading-card hidden" id="loading-card" aria-live="polite"><div class="loading-orbit"><span></span><span></span><span></span></div><div class="eyebrow">FIXED ROLE-BASED WORKFLOW</div><h2>Testing the decision from every side.</h2><p id="loading-step">Working through each stage; response times vary.</p><div class="loading-track"><span></span></div>${workflowTrailMarkup(false)}</section>
+      <section class="loading-card hidden" id="loading-card" aria-live="polite"><div class="loading-orbit" aria-hidden="true"><span></span><span></span><span></span></div><div class="eyebrow">ROLE-BASED ANALYSIS</div><h2>Testing the decision from every side.</h2><p id="loading-step" role="status">Analysis is running. It may take a little while; the complete brief will appear when it is ready.</p><button type="button" class="secondary-button loading-cancel" id="cancel-analysis">Cancel analysis</button></section>
       <section class="results hidden" id="results"></section>
       <section class="history-view hidden" id="history-view"></section>
       <footer class="page-footer"><span>COUNTERPOINT</span><span>Groq · Gemini · Tavily</span></footer>
@@ -130,6 +159,9 @@ app.innerHTML = `
   </div>
   <dialog id="criteria-dialog"><form method="dialog" class="dialog-card"><button class="dialog-close" aria-label="Close">×</button><span class="eyebrow">PERSONALIZE YOUR DEBATE</span><h2>Your decision criteria</h2><p>Add what you want the judge to prioritize. One per line.</p><textarea id="criteria-input" rows="6"></textarea><div class="dialog-actions"><button class="cancel-button">Cancel</button><button class="save-button" id="save-criteria" value="save">Save criteria</button></div></form></dialog>
   <dialog id="help-dialog"><form method="dialog" class="dialog-card help-card"><button class="dialog-close" aria-label="Close">×</button><span class="eyebrow">A CLEARER WAY TO CHOOSE</span><h2>How Counterpoint works</h2><div class="help-step"><b>01</b><p><strong>Frame the decision.</strong><br>A framing agent identifies assumptions and missing paths. Add context, priorities, and an optional image.</p></div><div class="help-step"><b>02</b><p><strong>Research the evidence.</strong><br>A researcher checks source relevance. Two advocates then make the strongest fair case on each side.</p></div><div class="help-step"><b>03</b><p><strong>Challenge the debate.</strong><br>A red team searches for blind spots before the judge weighs your criteria and gives a confidence-rated view.</p></div><div class="help-step"><b>04</b><p><strong>Stress-test and learn.</strong><br>Use the scorecard and priority sliders to explore alternate scenarios. Record what happened to learn from the decision.</p></div><p class="help-note">Images are sent to Gemini for analysis. AI analysis can be wrong; check source links and verify important facts.</p><button class="save-button">Got it</button></form></dialog>
+  <dialog id="sample-dialog" aria-labelledby="sample-brief-title"><form method="dialog" class="dialog-card sample-card"><button class="dialog-close" aria-label="Close sample brief">×</button>${sampleBriefMarkup(sampleBriefData)}</form></dialog>
+  <dialog id="password-dialog" aria-labelledby="password-title"><div class="dialog-card"><button class="dialog-close" id="close-password-dialog" aria-label="Close">×</button><span class="eyebrow">ACCOUNT SECURITY</span><h2 id="password-title">Change password</h2><form id="password-form"><label for="current-password">Current password</label><input id="current-password" type="password" autocomplete="current-password" required maxlength="128"><label for="new-password">New password</label><input id="new-password" type="password" autocomplete="new-password" minlength="12" required maxlength="128"><label for="confirm-new-password">Confirm new password</label><input id="confirm-new-password" type="password" autocomplete="new-password" minlength="12" required maxlength="128"><div class="auth-error" id="password-error" role="alert"></div><div class="dialog-actions"><button type="button" class="cancel-button" id="cancel-password">Cancel</button><button type="submit" class="save-button">Update password</button></div></form><p class="help-note">Use at least 12 characters. Other signed-in sessions will be signed out.</p></div></dialog>
+  <dialog id="account-dialog" aria-labelledby="account-title"><div class="dialog-card"><button class="dialog-close" id="close-account-dialog" aria-label="Close">×</button><span class="eyebrow">YOUR ACCOUNT</span><h2 id="account-title">Account &amp; data</h2><p class="dialog-card-desc">Export everything Counterpoint stores for you, change your password, or permanently delete your account.</p><div class="dialog-actions account-dialog-actions"><button type="button" class="secondary-button" id="mobile-export-data">Export my data</button><button type="button" class="secondary-button" id="mobile-change-password">Change password</button><button type="button" class="secondary-button account-danger" id="mobile-delete-account">Delete account</button></div></div></dialog>
 `;
 
 const themeMeta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
@@ -280,6 +312,36 @@ function showAuth(mode: "login" | "signup") {
   $("#auth-error").textContent = "";
 }
 
+async function loadQuota() {
+  const note = $("#quota-note");
+  try {
+    const data = await apiRequest<{
+      quotas: Record<
+        string,
+        { limit: number; used: number; remaining: number; resets_at: number | null }
+      >;
+    }>("/api/quota");
+    const analysis = data.quotas["decision-analysis"];
+    if (!analysis) {
+      note.textContent = "";
+      return;
+    }
+    if (analysis.remaining > 0) {
+      note.textContent = `Free plan · ${analysis.remaining} of ${analysis.limit} analyses left in this window.`;
+    } else {
+      const reset = analysis.resets_at
+        ? new Date(analysis.resets_at * 1000).toLocaleTimeString(undefined, {
+            hour: "numeric",
+            minute: "2-digit",
+          })
+        : "";
+      note.textContent = `Analysis limit reached — it resets ${reset || "soon"}.`;
+    }
+  } catch {
+    note.textContent = "";
+  }
+}
+
 async function checkDeploymentContract() {
   try {
     const contract = await apiRequest<{
@@ -342,9 +404,11 @@ function enterWorkspace(user: { id: number; email: string }) {
     $("#char-count").textContent = `${topicInput.value.length} / 1200`;
   }
   $("#user-email").textContent = user.email;
+  $("#landing-view").classList.add("hidden");
   $("#auth-view").classList.add("hidden");
   $(".app-shell").classList.remove("hidden");
   void checkDeploymentContract();
+  void loadQuota();
   void loadHistory().catch((error) => {
     $("#form-error").textContent = error.message;
   });
@@ -454,7 +518,7 @@ function renderHistory() {
   const firstItem = historyTotal ? historyPage * HISTORY_PAGE_SIZE + 1 : 0;
   const lastItem = Math.min((historyPage + 1) * HISTORY_PAGE_SIZE, historyTotal);
   const pageCount = Math.ceil(historyTotal / HISTORY_PAGE_SIZE);
-  view.innerHTML = `<div class="history-header"><div><div class="eyebrow">YOUR PAST DECISIONS</div><h2>Decision history</h2><p>${historyTotal} saved decisions · ${historyOutcomes} outcomes recorded</p></div><div class="history-actions">${historyOutcomes >= 2 ? '<button class="secondary-button" id="learning-review">Review what you learned</button>' : ""}${historyTotal ? '<button class="clear-history" id="clear-history">Clear history</button>' : ""}</div></div>${history.length ? `<div class="history-list">${history.map((item, index) => `<button class="history-item" data-history="${index}"><span class="history-icon">✳</span><span><strong>${escapeHtml(item.topic)}</strong><small>${escapeHtml(historyPreview(item.verdict))}</small>${item.outcome?.choice ? `<small class="history-outcome">Outcome: ${escapeHtml(item.outcome.choice)}</small>` : ""}</span><span class="history-arrow">→</span></button>`).join("")}</div>${pageCount > 1 ? `<nav class="history-pagination" aria-label="Decision history pages"><button class="secondary-button" id="history-previous" ${historyPage === 0 ? "disabled" : ""}>Previous</button><span>Showing ${firstItem}–${lastItem} of ${historyTotal}</span><button class="secondary-button" id="history-next" ${historyPage + 1 >= pageCount ? "disabled" : ""}>Next</button></nav>` : ""}` : '<div class="empty-history"><span>◷</span><h3>No decisions yet</h3><p>Your completed debates will appear here.</p><button class="save-button" id="history-new">Start a decision</button></div>'}<div class="learning-review-result" id="learning-review-result"></div>`;
+  view.innerHTML = `<div class="history-header"><div><div class="eyebrow">YOUR PAST DECISIONS</div><h2>Decision history</h2><p>${historyTotal} saved decisions · ${historyOutcomes} outcomes recorded</p></div><div class="history-actions">${historyOutcomes >= 2 ? '<button class="secondary-button" id="learning-review">Review what you learned</button>' : ""}${historyTotal ? '<button class="clear-history" id="clear-history">Clear history</button>' : ""}</div></div>${history.length ? `<div class="history-list">${history.map((item, index) => `<button class="history-item" data-history="${index}"><span class="history-icon">✳</span><span><strong>${escapeHtml(item.topic)}</strong><small>${escapeHtml(historyPreview(item.verdict))}</small>${item.outcome?.choice ? `<small class="history-outcome">Outcome: ${escapeHtml(item.outcome.choice)}</small>` : ""}${item.revisit_at ? `<small class="history-revisit${item.revisit_at * 1000 <= Date.now() ? " is-due" : ""}">Revisit ${formatDay(item.revisit_at)}${item.revisit_at * 1000 <= Date.now() ? " · due" : ""}</small>` : ""}</span><span class="history-arrow">→</span></button>`).join("")}</div>${pageCount > 1 ? `<nav class="history-pagination" aria-label="Decision history pages"><button class="secondary-button" id="history-previous" ${historyPage === 0 ? "disabled" : ""}>Previous</button><span>Showing ${firstItem}–${lastItem} of ${historyTotal}</span><button class="secondary-button" id="history-next" ${historyPage + 1 >= pageCount ? "disabled" : ""}>Next</button></nav>` : ""}` : '<div class="empty-history"><span>◷</span><h3>No decisions yet</h3><p>Your completed debates will appear here.</p><button class="save-button" id="history-new">Start a decision</button></div>'}<div class="learning-review-result" id="learning-review-result"></div>`;
   view
     .querySelector("#history-new")
     ?.addEventListener("click", () => showView("form"));
@@ -535,14 +599,6 @@ function workflowTrailMarkup(completed: boolean) {
   return `<ol class="workflow-trail ${completed ? "is-complete" : "is-running"}" aria-label="Fixed role-based analysis workflow">${stages.map((stage, index) => `<li data-workflow-stage="${index}"><span class="workflow-index">0${index + 1}</span><strong>${stage}</strong>${completed ? '<span class="workflow-status">Done</span>' : '<span class="workflow-status">Queued</span>'}</li>`).join("")}</ol>`;
 }
 
-function updateWorkflowStage(activeIndex: number) {
-  document.querySelectorAll<HTMLElement>("[data-workflow-stage]").forEach((stage, index) => {
-    stage.classList.toggle("is-active", index === activeIndex);
-    const status = stage.querySelector(".workflow-status");
-    if (status) status.textContent = index < activeIndex ? "Done" : index === activeIndex ? "Working" : "Queued";
-  });
-}
-
 function agentWorkflowMarkup(result: DebateResult) {
   const sources = result.sources?.length ?? 0;
   const userInputs = [
@@ -569,6 +625,170 @@ function agentWorkflowMarkup(result: DebateResult) {
   return `<section class="agent-workflow"><div class="agent-workflow-heading"><div><span class="eyebrow">FIXED ROLE-BASED MODEL WORKFLOW</span><h3>How this brief was built</h3></div><span class="workflow-key">Model calls follow preset roles; some stages run in parallel. They do not plan tasks, operate tools, or take actions.</span></div>${workflowTrailMarkup(true)}<p class="workflow-responsibility">This brief supports your judgment. A person remains responsible for verifying important facts and deciding whether to take any consequential action.</p><div class="workflow-disclosures">${cards.map((card, index) => `<details class="workflow-agent"><summary><span class="workflow-index">0${index + 1}</span><strong>${card.name}</strong><span class="provenance-chip provenance-inference">${card.label}</span><span class="disclosure-caret" aria-hidden="true"></span></summary><div class="workflow-agent-body"><div class="workflow-field"><b>Input</b><div>${card.input}</div></div><div class="workflow-field"><b>Contribution</b><div>${card.body}</div></div><div class="workflow-field workflow-uncertainty"><b>Uncertainty and limits</b><p>${card.uncertainty}</p></div></div></details>`).join("")}</div></section>`;
 }
 
+function sourceDomain(url: string) {
+  try {
+    return new URL(url).hostname.replace(/^www\./, "");
+  } catch {
+    return "";
+  }
+}
+
+function formatRetrievedDate(timestamp?: number) {
+  if (!timestamp || !Number.isFinite(timestamp)) return "";
+  const date = new Date(timestamp * 1000);
+  return Number.isNaN(date.getTime())
+    ? ""
+    : date.toLocaleDateString(undefined, {
+        year: "numeric",
+        month: "short",
+        day: "numeric",
+      });
+}
+
+function formatDay(timestamp: number) {
+  return new Date(timestamp * 1000).toLocaleDateString(undefined, {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+  });
+}
+
+function toDateInput(timestamp?: number | null) {
+  if (!timestamp) return "";
+  const date = new Date(timestamp * 1000);
+  if (Number.isNaN(date.getTime())) return "";
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${date.getFullYear()}-${month}-${day}`;
+}
+
+function lifecycleMarkup(result: DebateResult) {
+  const events: { at: number; label: string }[] = [];
+  if (result.created_at) {
+    events.push({ at: result.created_at, label: "Analysis completed" });
+  }
+  (result.scenarios ?? []).forEach((scenario) => {
+    if (scenario.created_at) {
+      events.push({
+        at: scenario.created_at,
+        label: `Scenario tested${scenario.assumption ? ` — ${historyPreview(scenario.assumption)}` : " (priorities changed)"}`,
+      });
+    }
+  });
+  if (result.outcome?.updated_at) {
+    events.push({
+      at: result.outcome.updated_at,
+      label: `Outcome recorded — ${result.outcome.choice}`,
+    });
+  }
+  events.sort((a, b) => a.at - b.at);
+  const revisitRow = result.id
+    ? `<div class="revisit-row"><label for="revisit-date">Revisit this decision <span>Optional · appears in your history</span></label><div class="revisit-controls"><input type="date" id="revisit-date" value="${toDateInput(result.revisit_at)}"><button type="button" class="secondary-button" id="save-revisit">Save date</button><button type="button" class="text-btn" id="clear-revisit">Clear</button><span id="revisit-status" role="status"></span></div><small>No reminders are sent — this is a personal note for when to look at the choice again.</small></div>`
+    : "";
+  return `<section class="lifecycle-card"><span class="argument-label">DECISION TIMELINE</span>${events.length ? `<ol class="decision-timeline">${events.map((event) => `<li><time datetime="${new Date(event.at * 1000).toISOString()}">${formatDay(event.at)}</time><span>${escapeHtml(event.label)}</span></li>`).join("")}</ol>` : '<p class="scorecard-note">No dated events yet.</p>'}${revisitRow}</section>`;
+}
+
+function bindLifecycle(result: DebateResult) {
+  const card = results.querySelector(".lifecycle-card");
+  if (!card || !result.id) return;
+  const saveRevisit = async (revisitAt: number | null) => {
+    const status = card.querySelector<HTMLElement>("#revisit-status");
+    try {
+      const response = await apiRequest<{ revisit_at: number | null }>(
+        `/api/decisions/${result.id}/revisit`,
+        { method: "PATCH", body: JSON.stringify({ revisit_at: revisitAt }) },
+      );
+      result.revisit_at = response.revisit_at;
+      const current = results.querySelector(".lifecycle-card");
+      if (current) {
+        current.outerHTML = lifecycleMarkup(result);
+        bindLifecycle(result);
+      }
+      const freshStatus = results.querySelector<HTMLElement>("#revisit-status");
+      if (freshStatus) {
+        freshStatus.textContent = revisitAt
+          ? `Revisit set for ${formatDay(revisitAt)}.`
+          : "Revisit date cleared.";
+      }
+    } catch (cause) {
+      if (status) {
+        status.textContent =
+          cause instanceof Error ? cause.message : "Could not save the revisit date.";
+      }
+    }
+  };
+  card.querySelector("#save-revisit")?.addEventListener("click", () => {
+    const input = card.querySelector<HTMLInputElement>("#revisit-date");
+    const raw = input?.value ?? "";
+    if (!raw) {
+      void saveRevisit(null);
+      return;
+    }
+    const revisitAt = Math.floor(new Date(`${raw}T00:00:00`).getTime() / 1000);
+    if (!Number.isFinite(revisitAt)) {
+      const status = card.querySelector<HTMLElement>("#revisit-status");
+      if (status) status.textContent = "Pick a valid date first.";
+      return;
+    }
+    void saveRevisit(revisitAt);
+  });
+  card.querySelector("#clear-revisit")?.addEventListener("click", () => {
+    void saveRevisit(null);
+  });
+}
+
+function buildObservatoryPaths(result: DebateResult): ObservatoryPath[] {
+  const options =
+    result.comparison_options?.length
+      ? result.comparison_options
+      : result.options ?? [];
+  const sourceCount = result.sources?.length ?? 0;
+  return options.map((option) => {
+    const rows = (result.scorecard ?? []).filter(
+      (row) => row.option === option,
+    );
+    const scored = rows.filter(
+      (row): row is typeof row & { score: number } =>
+        typeof row.score === "number" && Number.isFinite(row.score),
+    );
+    const cited = [
+      ...new Set(
+        rows
+          .flatMap((row) => row.sources ?? [])
+          .map((n) => Math.trunc(Number(n)))
+          .filter((n) => n >= 1 && n <= sourceCount),
+      ),
+    ].sort((a, b) => a - b);
+    const evidence = scored.length
+      ? `${scored.length}/${result.criteria.length} criteria scored${
+          cited.length
+            ? ` · cited sources ${cited.map((n) => `[${n}]`).join(" ")}`
+            : " · no sources cited"
+        }`
+      : "No criterion estimates were returned for this path.";
+    const ranked = [...scored].sort((a, b) => (a.score ?? 0) - (b.score ?? 0));
+    const weakest = ranked[0];
+    const strongest = ranked[ranked.length - 1];
+    const total = result.weighted_totals?.find((item) => item.option === option);
+    const inference =
+      total?.weighted_score != null
+        ? `Weighted estimate ${total.weighted_score.toFixed(2)}/5 across ${total.scored_criteria}/${total.total_criteria} criteria${
+            strongest && weakest !== strongest
+              ? `; strongest fit on "${strongest.criterion}", weakest on "${weakest.criterion}"`
+              : strongest
+                ? `; scored on "${strongest.criterion}"`
+                : ""
+          }`
+        : "Not enough scored criteria for a weighted estimate.";
+    const faultLine = weakest?.reasoning
+      ? `Weakest area — ${weakest.criterion}: ${historyPreview(weakest.reasoning)}`
+      : result.change_triggers?.length
+        ? `Watch for: ${historyPreview(result.change_triggers[0])}`
+        : "No fault line was returned for this path.";
+    return { option, evidence, inference, faultLine };
+  });
+}
+
 function displayResult(result: DebateResult, save = true) {
   if (save) {
     history = [result];
@@ -585,16 +805,28 @@ function displayResult(result: DebateResult, save = true) {
   showView("form");
   card.classList.add("hidden");
   results.classList.remove("hidden");
+  if (result.sources?.length) {
+    const seenUrls = new Set<string>();
+    result.sources = result.sources.filter((source) => {
+      const key = source.url.trim().toLowerCase().replace(/\/+$/, "");
+      if (!key || seenUrls.has(key)) return false;
+      seenUrls.add(key);
+      return true;
+    });
+  }
+  const retrievedDate = formatRetrievedDate(result.created_at);
   const sourcesHtml = (result.sources ?? []).length
-    ? `<section class="sources-card"><div class="sources-heading"><span class="argument-label">RESEARCH SOURCES</span><span>${result.sources!.length} results from Tavily</span></div><div class="sources-list">${result
+    ? `<section class="sources-card"><div class="sources-heading"><span class="argument-label">RESEARCH SOURCES</span><span>${result.sources!.length} retrieved result${result.sources!.length === 1 ? "" : "s"}</span></div><div class="sources-list">${result
         .sources!.map((source, index) => {
           const safeUrl = /^https?:\/\//i.test(source.url) ? source.url : "#";
+          const domain = sourceDomain(source.url);
           const date = source.published_date ? ` · Published ${escapeHtml(source.published_date)}` : "";
-          return `<a class="source-item" id="source-${index + 1}" href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener noreferrer"><span class="source-number">[${index + 1}]</span><span><strong>${escapeHtml(source.title)}</strong><small class="source-provenance">Retrieved result; not independently verified${date}</small><small>${escapeHtml(source.url)}</small></span><span class="source-arrow">↗</span></a>`;
+          const retrieved = retrievedDate ? ` · Retrieved ${retrievedDate}` : "";
+          return `<a class="source-item" id="source-${index + 1}" href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener noreferrer"><span class="source-number">[${index + 1}]</span><span><strong>${escapeHtml(source.title)}</strong><small class="source-provenance">Retrieved result; not independently verified${date}${retrieved}</small><small>${escapeHtml(domain || source.url)}</small></span><span class="source-arrow">↗</span></a>`;
         })
         .join("")}</div></section>`
     : '<div class="evidence-note"><span>ⓘ</span><p>No search sources were returned. Treat factual claims as unverified.</p></div>';
-  results.innerHTML = `<button class="back-link" id="back-to-form">← New decision</button><div class="result-heading"><div class="eyebrow"><span class="pulse"></span> DEBATE COMPLETE</div><h2>Your decision, examined.</h2><p class="result-topic">${escapeHtml(result.topic)}</p></div><div class="evidence-note"><span>ⓘ</span><p><strong>Evidence-led, still an AI analysis.</strong> The advocates use the linked search results where relevant. Verify important claims and consider how well each source applies to your situation.</p></div>${sourcesHtml}<article class="verdict-card"><div class="verdict-head"><span class="verdict-icon">✦</span><div><span class="argument-label">THE JUDGE’S VIEW</span><h3>A considered recommendation</h3></div></div><div class="verdict-copy">${formatText(result.verdict, result.sources?.length ?? 0)}</div></article><div class="result-actions"><button class="secondary-button" id="copy-result">Copy summary</button><button class="secondary-button" id="download-brief">Download decision brief</button><button class="start-button compact" id="another-decision"><span class="button-copy">Try another decision</span><span class="button-arrow">→</span></button></div>`;
+  results.innerHTML = `<button class="back-link" id="back-to-form">← New decision</button><div class="result-heading"><div class="eyebrow"><span class="pulse"></span> DEBATE COMPLETE</div><h2>Your decision, examined.</h2><p class="result-topic">${escapeHtml(result.topic)}</p></div><div class="evidence-note"><span>ⓘ</span><p><strong>Evidence-led, still an AI analysis.</strong> The advocates use the linked search results where relevant. Verify important claims and consider how well each source applies to your situation.</p></div>${sourcesHtml}<article class="verdict-card"><div class="verdict-head"><span class="verdict-icon">✦</span><div><span class="argument-label">THE JUDGE’S VIEW</span><h3>A considered recommendation</h3></div></div><div class="verdict-copy">${formatText(result.verdict, result.sources?.length ?? 0)}</div></article><div class="result-actions"><button class="secondary-button" id="copy-result">Copy summary</button><button class="secondary-button" id="download-brief">Download decision brief</button>${result.id ? '<button class="secondary-button" id="delete-decision">Delete decision</button><span id="delete-status" role="status"></span>' : ""}<button class="start-button compact" id="another-decision"><span class="button-copy">Try another decision</span><span class="button-arrow">→</span></button></div>`;
   results.querySelector(".evidence-note")?.insertAdjacentHTML("afterend", agentWorkflowMarkup(result));
   if (result.id) {
     const outcomeMarkup = `<section class="outcome-card"><div class="verdict-head"><span class="verdict-icon">↻</span><div><span class="argument-label">CLOSE THE LOOP</span><h3>What did you decide?</h3></div></div><p>Record your choice and whether the analysis helped. Your feedback improves your personal learning review.</p><label for="outcome-choice">Your choice</label><input id="outcome-choice" maxlength="100" value="${escapeHtml(result.outcome?.choice ?? "")}" placeholder="e.g. I accepted the offer"><label for="outcome-notes">What happened? <span>Optional</span></label><textarea id="outcome-notes" maxlength="2000" rows="2" placeholder="Add an update now, or come back after the decision plays out.">${escapeHtml(result.outcome?.notes ?? "")}</textarea><div class="outcome-ratings"><label for="outcome-usefulness">Did this analysis help?<select id="outcome-usefulness"><option value="">Skip for now</option><option value="yes" ${result.outcome?.usefulness === "yes" ? "selected" : ""}>Yes</option><option value="partly" ${result.outcome?.usefulness === "partly" ? "selected" : ""}>Partly</option><option value="no" ${result.outcome?.usefulness === "no" ? "selected" : ""}>No</option></select></label><label for="outcome-source-trust">Trust in the evidence<select id="outcome-source-trust"><option value="">Skip for now</option>${[1, 2, 3, 4, 5].map((value) => `<option value="${value}" ${result.outcome?.source_trust === value ? "selected" : ""}>${value} / 5</option>`).join("")}</select></label></div><div class="outcome-actions"><button class="secondary-button" id="save-outcome">Save outcome</button><span id="outcome-status" role="status">${result.outcome?.updated_at ? "Saved to this decision" : ""}</span></div></section>`;
@@ -654,6 +886,12 @@ function displayResult(result: DebateResult, save = true) {
       "afterend",
       `<div class="decision-notes">${decisionNotes}</div>`,
     );
+  if (result.framing) {
+    results.querySelector(".decision-notes")?.insertAdjacentHTML(
+      "afterend",
+      `<section class="framing-card"><span class="argument-label">HOW THE CHOICE WAS FRAMED</span><div class="verdict-copy">${formatText(result.framing, result.sources?.length ?? 0)}</div><small>AI-generated framing — review the assumptions, unknowns, and suggested paths it surfaced.</small></section>`,
+    );
+  }
   if (result.scorecard?.length || result.change_triggers?.length || result.id) {
     const matrixOptions =
       result.comparison_options?.length
@@ -668,12 +906,21 @@ function displayResult(result: DebateResult, save = true) {
         result.weights ?? {},
       );
     const scorecardHtml = result.scorecard?.length
-      ? `<section class="scorecard-panel"><div class="verdict-head"><span class="verdict-icon">◒</span><div><span class="argument-label">ROUGH FIT ESTIMATES · NOT MEASUREMENTS</span><h3>Options × criteria</h3><p class="scorecard-note">Weighted totals exclude missing estimates. Coverage shows how many criteria have a score; adjust priorities below to recalculate.</p></div><span class="confidence-badge">${escapeHtml(result.confidence ?? "Medium")} confidence</span></div>${!result.options?.length ? '<p class="scorecard-note">No options were entered, so these two broad comparison paths were inferred.</p>' : ""}<div class="table-scroll scorecard-table-wrap"><table class="scorecard-matrix"><thead><tr><th scope="col">Option</th>${result.criteria.map((criterion) => `<th scope="col">${escapeHtml(criterion)}</th>`).join("")}<th scope="col">Weighted total</th></tr></thead><tbody>${matrixOptions.map((option, optionIndex) => {
+      ? `<section class="scorecard-panel"><div class="verdict-head"><span class="verdict-icon">◒</span><div><span class="argument-label">ROUGH FIT ESTIMATES · NOT MEASUREMENTS</span><h3>Options × criteria</h3><p class="scorecard-note">Weighted totals exclude missing estimates. Coverage shows how many criteria have a score. Adjusting priorities below re-weights the same estimates — it does not change the underlying scores.</p></div><span class="confidence-badge">${escapeHtml(result.confidence ?? "Medium")} confidence</span></div>${!result.options?.length ? '<p class="scorecard-note">No options were entered, so these two broad comparison paths were inferred.</p>' : ""}<div class="table-scroll scorecard-table-wrap"><table class="scorecard-matrix"><thead><tr><th scope="col">Option</th>${result.criteria.map((criterion) => `<th scope="col">${escapeHtml(criterion)}</th>`).join("")}<th scope="col">Weighted total</th></tr></thead><tbody>${matrixOptions.map((option, optionIndex) => {
           const total = weightedTotals.find((item) => item.option === option);
           return `<tr data-score-option-index="${optionIndex}"><th scope="row">${escapeHtml(option)}</th>${result.criteria.map((criterion) => {
             const item = result.scorecard!.find((row) => row.option === option && row.criterion === criterion);
             const score = typeof item?.score === "number" ? Math.max(0, Math.min(5, item.score)) : null;
-            return `<td class="scorecard-matrix-cell" data-label="${escapeHtml(criterion)}"><span>${score === null ? "—" : `${score.toFixed(1)} / 5`}</span>${item?.reasoning ? `<details><summary>Why</summary><div>${formatText(item.reasoning, result.sources?.length ?? 0)}</div></details>` : ""}</td>`;
+            const sourceCount = result.sources?.length ?? 0;
+            const citedLinks = (item?.sources ?? [])
+              .map((n) => Math.trunc(Number(n)))
+              .filter((n) => n >= 1 && n <= sourceCount)
+              .map((n) => `<a class="inline-citation" href="#source-${n}">[${n}]</a>`)
+              .join(" ");
+            const provenance = citedLinks
+              ? `<p class="cell-sources">Cited sources: ${citedLinks}</p>`
+              : `<p class="cell-sources cell-no-source">No source cited — reasoning or assumption.</p>`;
+            return `<td class="scorecard-matrix-cell" data-label="${escapeHtml(criterion)}"><span>${score === null ? "—" : `${score.toFixed(1)} / 5`}</span>${score === null ? '<small class="cell-missing">No estimate</small>' : ""}${item?.reasoning || citedLinks ? `<details><summary>Why</summary><div>${item?.reasoning ? formatText(item.reasoning, sourceCount) : ""}${provenance}</div></details>` : ""}</td>`;
           }).join("")}<td class="scorecard-weighted-total" data-label="Weighted total" data-weighted-option="${optionIndex}"><strong>${total?.weighted_score == null ? "No estimate" : `${total.weighted_score.toFixed(2)} / 5`}</strong><small>${total?.scored_criteria ?? 0}/${total?.total_criteria ?? result.criteria.length} criteria</small></td></tr>`;
         }).join("")}</tbody></table></div></section>`
       : "";
@@ -724,17 +971,37 @@ function displayResult(result: DebateResult, save = true) {
       }
     });
   }
+  const observatoryPaths = buildObservatoryPaths(result);
+  if (observatoryPaths.length) {
+    const observatoryAnchor =
+      results.querySelector(".decision-panels") ??
+      results.querySelector(".verdict-card");
+    observatoryAnchor?.insertAdjacentHTML(
+      "afterend",
+      observatoryMarkup(observatoryPaths),
+    );
+  }
+  const lifecycleAnchor =
+    results.querySelector(".outcome-card") ??
+    results.querySelector(".framing-card") ??
+    results.querySelector(".decision-notes") ??
+    results.querySelector(".verdict-card");
+  lifecycleAnchor?.insertAdjacentHTML("afterend", lifecycleMarkup(result));
+  bindLifecycle(result);
   const backLink = results.querySelector(".back-link");
   if (backLink) {
     const sections = [
       results.querySelector(".result-heading"),
       results.querySelector(".verdict-card"),
       results.querySelector(".decision-panels"),
+      results.querySelector(".observatory-map"),
       results.querySelector(".sources-card"),
       results.querySelector(".agent-workflow"),
       ...Array.from(results.querySelectorAll(".evidence-note")),
       results.querySelector(".decision-notes"),
+      results.querySelector(".framing-card"),
       results.querySelector(".outcome-card"),
+      results.querySelector(".lifecycle-card"),
       results.querySelector(".result-actions"),
     ].filter((section): section is HTMLElement => section instanceof HTMLElement);
     let previous: Element = backLink;
@@ -748,6 +1015,35 @@ function displayResult(result: DebateResult, save = true) {
     card.classList.remove("hidden");
   });
   $("#another-decision").addEventListener("click", resetForm);
+  if (result.id) {
+    $("#delete-decision").addEventListener("click", async () => {
+      if (
+        !window.confirm(
+          "Delete this decision, its outcome, and its scenarios? This cannot be undone.",
+        )
+      ) {
+        return;
+      }
+      const button = $("#delete-decision") as HTMLButtonElement;
+      const status = $("#delete-status");
+      button.disabled = true;
+      status.textContent = "Deleting…";
+      try {
+        await apiRequest(`/api/decisions/${result.id}`, { method: "DELETE" });
+        history = history.filter((item) => item.id !== result.id);
+        void loadHistory()
+          .then(() => {
+            if (!$("#history-view").classList.contains("hidden")) renderHistory();
+          })
+          .catch(() => {});
+        resetForm();
+      } catch (cause) {
+        button.disabled = false;
+        status.textContent =
+          cause instanceof Error ? cause.message : "Could not delete this decision.";
+      }
+    });
+  }
   $("#copy-result").addEventListener("click", async () => {
     const optionText =
       (result.options?.length ?? 0) >= 2
@@ -880,32 +1176,45 @@ function restoreDraft() {
   }
 }
 
-[topicInput, optionsInput, mindChangerInput, decisionContextInput].forEach((input) => {
-  input.addEventListener("input", () => {
-    if (input === topicInput) {
-      $("#char-count").textContent = `${topicInput.value.length} / 1200`;
-    }
-    saveDraft();
-  });
-});
 const decisionTemplates: Record<
   string,
-  { topic: string; options: [string, string]; mind: string }
+  { topic: string; options: string[]; mind: string; priorities?: string[] }
 > = {
   career: {
     topic: "Should I accept a new job offer or stay in my current role?",
     options: ["Accept the new offer", "Stay in my current role"],
     mind: "What would make the new role worth the risk?",
+    priorities: ["Financial impact", "Career growth"],
   },
   home: {
     topic: "Which city should I move to for the next chapter of my life?",
     options: ["Move to the new city", "Stay where I am"],
     mind: "What would my everyday life need to look like?",
+    priorities: ["Lifestyle fit", "Financial impact"],
   },
-  purchase: {
+  money: {
     topic: "Should I make this major purchase now or wait?",
     options: ["Buy now", "Wait and keep saving"],
     mind: "What price or financial cushion would make this feel right?",
+    priorities: ["Financial impact", "Risk and uncertainty"],
+  },
+  work: {
+    topic: "Which work priority should I focus on this quarter?",
+    options: ["Focus on the biggest growth project", "Focus on fixing what's broken"],
+    mind: "What would make me confident this is the right priority?",
+    priorities: ["Career growth", "Risk and uncertainty"],
+  },
+  study: {
+    topic: "Should I commit to this course of study, or keep my current path?",
+    options: ["Enroll in the new course", "Stay on my current path"],
+    mind: "What would make this learning worth the time and cost?",
+    priorities: ["Career growth", "Lifestyle fit", "Financial impact"],
+  },
+  unsure: {
+    topic: "I know I need to make a decision but I'm not sure what my real options are.",
+    options: [],
+    mind: "What options am I not seeing?",
+    priorities: ["Risk and uncertainty", "Financial impact"],
   },
 };
 document
@@ -924,8 +1233,153 @@ document
         .forEach((item) => item.classList.remove("selected"));
       button.classList.add("selected");
       topicInput.focus();
+      if (template.priorities) {
+        criteria = [...template.priorities];
+        criteriaWeights = Object.fromEntries(criteria.map((item) => [item, 2]));
+        renderCriteria();
+      }
+      renderSetupPreview();
     }),
   );
+
+const modeQuick = $("#setup-quick");
+const modeFull = $("#setup-full");
+const modeToggles = Array.from(
+  document.querySelectorAll<HTMLButtonElement>('[data-mode]'),
+);
+let setupMode: "quick" | "full" = "quick";
+
+function applySetupMode() {
+  modeQuick.classList.toggle("hidden", setupMode !== "quick");
+  modeFull.classList.toggle("hidden", setupMode !== "full");
+  modeToggles.forEach((button) => {
+    const active = button.dataset.mode === setupMode;
+    button.classList.toggle("selected", active);
+    button.setAttribute("aria-pressed", String(active));
+  });
+  saveDraft();
+  renderSetupPreview();
+}
+
+modeToggles.forEach((button) => {
+  button.addEventListener("click", () => {
+    setupMode = (button.dataset.mode as "quick" | "full") ?? "quick";
+    applySetupMode();
+  });
+});
+
+const priorityChips = card.querySelector<HTMLElement>(".priority-chips")!;
+const priorityChipLabels = [
+  "Financial impact",
+  "Career growth",
+  "Lifestyle fit",
+  "Risk and uncertainty",
+  "Time commitment",
+  "Relationships",
+];
+
+function renderPriorityChips() {
+  priorityChips.innerHTML = priorityChipLabels
+    .map(
+      (label) =>
+        `<button type="button" class="priority-chip" data-priority="${escapeHtml(
+          label,
+        )}">${escapeHtml(label)}</button>`,
+    )
+    .join("");
+  priorityChips.querySelectorAll<HTMLButtonElement>(".priority-chip").forEach((chip) => {
+    chip.addEventListener("click", () => {
+      const label = chip.dataset.priority!;
+      if (!criteria.includes(label)) {
+        criteria.push(label);
+        criteriaWeights[label] = 2;
+        renderCriteria();
+        saveDraft();
+      }
+      chip.classList.add("added");
+      chip.textContent = `${escapeHtml(label)} ✓`;
+      setTimeout(() => {
+        chip.classList.remove("added");
+        chip.textContent = escapeHtml(label);
+      }, 900);
+    });
+  });
+}
+
+const setupPreview = $("#setup-preview") as HTMLDivElement;
+const previewTopic = $("#preview-topic") as HTMLDivElement;
+const previewOptions = $("#preview-options") as HTMLDivElement;
+const previewPriorities = $("#preview-priorities") as HTMLDivElement;
+const previewMindSection = $("#preview-mind-section") as HTMLDivElement;
+const previewMindChanger = $("#preview-mind-changer") as HTMLDivElement;
+const previewContextSection = $("#preview-context-section") as HTMLDivElement;
+const previewContext = $("#preview-context") as HTMLDivElement;
+const previewImageSection = $("#preview-image-section") as HTMLDivElement;
+const previewImage = $("#preview-image") as HTMLDivElement;
+const previewEditBtn = $("#preview-edit") as HTMLButtonElement;
+
+function renderSetupPreview() {
+  previewTopic.textContent = topicInput.value.trim() || "Not set yet";
+  previewOptions.innerHTML = optionsInput.value
+    .split("\n")
+    .map((option) => option.trim())
+    .filter(Boolean)
+    .map(
+      (option) =>
+        `<span class="preview-option">${escapeHtml(option)}</span>`,
+    )
+    .join("") || '<span class="preview-value-empty">No options set · compares proceeding vs. not proceeding</span>';
+  previewPriorities.textContent =
+    criteria.length > 0
+      ? criteria
+          .map(
+            (item) =>
+              `${escapeHtml(item)} (${
+                criteriaWeights[item] === 3
+                  ? "highest"
+                  : criteriaWeights[item] === 1
+                    ? "lower"
+                    : "normal"
+              })`,
+          )
+          .join(" · ")
+      : "Not set yet";
+  previewMindSection.classList.toggle("hidden", setupMode === "quick" || !mindChangerInput.value.trim());
+  previewMindChanger.textContent = mindChangerInput.value.trim() || "Not set";
+  previewContextSection.classList.toggle("hidden", setupMode === "quick" || !decisionContextInput.value.trim());
+  previewContext.textContent = decisionContextInput.value.trim() || "Not set";
+  const hasImage = decisionImageInput.files?.[0];
+  previewImageSection.classList.toggle("hidden", !hasImage);
+  previewImage.textContent = hasImage
+    ? `${hasImage.name} · ${(hasImage.size / 1024 / 1024).toFixed(1)} MB`
+    : "No image attached";
+  setupPreview.classList.toggle("hidden", topicInput.value.trim().length < 12);
+}
+
+previewEditBtn.addEventListener("click", () => {
+  topicInput.focus();
+});
+
+[topicInput, optionsInput, mindChangerInput, decisionContextInput].forEach(
+  (input) => {
+    input.addEventListener("input", () => {
+      if (input === topicInput) {
+        $("#char-count").textContent = `${topicInput.value.length} / 1200`;
+      }
+      saveDraft();
+      renderSetupPreview();
+    });
+  },
+);
+
+decisionImageInput.addEventListener("change", () => {
+  saveDraft();
+  renderSetupPreview();
+});
+$("#remove-image").addEventListener("click", () => {
+  renderSetupPreview();
+});
+
 document
   .querySelectorAll<HTMLButtonElement>("[data-auth-mode]")
   .forEach((tab) =>
@@ -987,22 +1441,159 @@ $("#logout").addEventListener("click", async () => {
     updateHistoryCount();
     activeUserId = null;
     $(".app-shell").classList.add("hidden");
-    showAuth("login");
-    ($("#auth-view") as HTMLElement).classList.remove("hidden");
+    showLanding();
   }
 });
+function showLanding() {
+  $("#landing-view").classList.remove("hidden");
+  $("#auth-view").classList.add("hidden");
+  $(".app-shell").classList.add("hidden");
+}
+
+function showAuthView(mode: "login" | "signup") {
+  showAuth(mode);
+  $("#landing-view").classList.add("hidden");
+  $("#auth-view").classList.remove("hidden");
+  $(".app-shell").classList.add("hidden");
+}
+
+$("#try-sample")?.addEventListener("click", () => {
+  ($("#sample-dialog") as HTMLDialogElement).showModal();
+});
+
+$("#start-my-decision")?.addEventListener("click", () => showAuthView("signup"));
+$("#sign-in-link")?.addEventListener("click", (e) => {
+  e.preventDefault();
+  showAuthView("login");
+});
+$("#sample-to-auth")?.addEventListener("click", () => {
+  ($("#sample-dialog") as HTMLDialogElement).close();
+  showAuthView("signup");
+});
+
+async function exportAccountData() {
+  const button = $("#export-data") as HTMLButtonElement;
+  button.disabled = true;
+  try {
+    const data = await apiRequest<Record<string, unknown>>("/api/me/export");
+    const blobUrl = URL.createObjectURL(
+      new Blob([JSON.stringify(data, null, 2)], {
+        type: "application/json;charset=utf-8",
+      }),
+    );
+    const link = document.createElement("a");
+    link.href = blobUrl;
+    link.download = "counterpoint-export.json";
+    document.body.append(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
+  } catch (cause) {
+    $("#form-error").textContent =
+      cause instanceof Error ? cause.message : "Could not export your data.";
+  } finally {
+    button.disabled = false;
+  }
+}
+
+$("#export-data").addEventListener("click", () => void exportAccountData());
+$("#mobile-export-data")?.addEventListener("click", () => {
+  ($("#account-dialog") as HTMLDialogElement).close();
+  void exportAccountData();
+});
+
+const passwordDialog = $("#password-dialog") as HTMLDialogElement;
+$("#change-password").addEventListener("click", () => {
+  ($("#password-form") as HTMLFormElement).reset();
+  $("#password-error").textContent = "";
+  passwordDialog.showModal();
+});
+$("#close-password-dialog").addEventListener("click", () => passwordDialog.close());
+$("#cancel-password").addEventListener("click", () => passwordDialog.close());
+$("#password-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const form = event.currentTarget as HTMLFormElement;
+  const currentPassword = ($("#current-password") as HTMLInputElement).value;
+  const newPassword = ($("#new-password") as HTMLInputElement).value;
+  const confirmPassword = ($("#confirm-new-password") as HTMLInputElement).value;
+  const error = $("#password-error");
+  error.classList.remove("password-success");
+  error.textContent = "";
+  if (newPassword !== confirmPassword) {
+    error.textContent = "The new passwords don’t match yet.";
+    return;
+  }
+  const submit = form.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+  submit.disabled = true;
+  try {
+    await apiRequest("/api/auth/password", {
+      method: "POST",
+      body: JSON.stringify({
+        current_password: currentPassword,
+        new_password: newPassword,
+      }),
+    });
+    error.classList.add("password-success");
+    error.textContent = "Password updated. You can close this window.";
+    form.reset();
+  } catch (cause) {
+    error.classList.remove("password-success");
+    error.textContent =
+      cause instanceof Error ? cause.message : "Could not update your password.";
+  } finally {
+    submit.disabled = false;
+  }
+});
+
+async function deleteAccount() {
+  if (
+    !window.confirm(
+      "Permanently delete your account, all saved decisions, outcomes, and scenarios? This cannot be undone.",
+    )
+  ) {
+    return;
+  }
+  const button = $("#delete-account") as HTMLButtonElement;
+  button.disabled = true;
+  try {
+    await apiRequest("/api/me", { method: "DELETE" });
+    const draftKey = activeUserId === null ? null : `counterpoint-draft:${activeUserId}`;
+    if (draftKey) sessionStorage.removeItem(draftKey);
+    activeUserId = null;
+    history = [];
+    historyTotal = 0;
+    historyOutcomes = 0;
+    updateHistoryCount();
+    $(".app-shell").classList.add("hidden");
+    showLanding();
+  } catch (cause) {
+    button.disabled = false;
+    $("#form-error").textContent =
+      cause instanceof Error ? cause.message : "Could not delete your account.";
+  }
+}
+
+$("#delete-account").addEventListener("click", () => void deleteAccount());
+$("#mobile-delete-account")?.addEventListener("click", () => {
+  ($("#account-dialog") as HTMLDialogElement).close();
+  void deleteAccount();
+});
+
+const accountDialog = $("#account-dialog") as HTMLDialogElement;
+$("#close-account-dialog")?.addEventListener("click", () => accountDialog.close());
+$("#mobile-change-password")?.addEventListener("click", () => {
+  accountDialog.close();
+  $("#change-password").click();
+});
+
 void apiRequest<{ user: { id: number; email: string } | null }>("/api/auth/me")
   .then((data) => {
     if (data.user) enterWorkspace(data.user);
-    else {
-      showAuth("login");
-      $("#auth-view").classList.remove("hidden");
-    }
+    else showLanding();
   })
   .catch(() => {
-    showAuth("login");
-    $("#auth-error").textContent =
-      "The server is unavailable. Start the backend and refresh this page.";
+    showLanding();
+    $("#form-error").textContent = "The server is unavailable. Some features may be limited.";
   });
 $("#new-decision").addEventListener("click", () => {
   showView("form");
@@ -1013,6 +1604,7 @@ app.querySelectorAll<HTMLButtonElement>("[data-mobile-action]").forEach((button)
   button.addEventListener("click", () => {
     if (button.dataset.mobileAction === "history") $("#show-history").click();
     else if (button.dataset.mobileAction === "criteria") $("#edit-criteria").click();
+    else if (button.dataset.mobileAction === "account") accountDialog.showModal();
     else $("#new-decision").click();
   });
 });
@@ -1076,26 +1668,18 @@ $("#start-debate").addEventListener("click", async () => {
   results.classList.add("hidden");
   window.scrollTo({ top: 0, behavior: "smooth" });
   const attachedImage = decisionImageInput.files?.[0];
-  const workflowSteps = [
-    "The framer is surfacing assumptions and missing paths…",
-    "The researcher is checking sources against the decision…",
-    "The advocates are building both cases…",
-    "The red team is looking for blind spots…",
-    "The judge is weighing the evidence and your priorities…",
-  ];
-  let workflowIndex = 0;
-  const workflowTimer = window.setInterval(() => {
-    workflowIndex = Math.min(workflowIndex + 1, workflowSteps.length - 1);
-    $("#loading-step").textContent = workflowSteps[workflowIndex];
-    updateWorkflowStage(workflowIndex);
-  }, 6500);
-  $("#loading-step").textContent = workflowSteps[0];
-  updateWorkflowStage(0);
+  const controller = new AbortController();
+  activeAnalysisController = controller;
+  const slowTimer = window.setTimeout(() => {
+    $("#loading-step").textContent =
+      "Still working — the five-role analysis can take a minute or two. You can keep waiting or cancel.";
+  }, 30000);
   try {
     const imageData = attachedImage ? await fileAsBase64(attachedImage) : null;
     const response = await fetch("/api/debate", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
+      signal: controller.signal,
       body: JSON.stringify({
         topic,
         criteria,
@@ -1142,14 +1726,23 @@ $("#start-debate").addEventListener("click", async () => {
     });
   } catch (cause) {
     card.classList.remove("hidden");
-    error.textContent =
-      cause instanceof Error
-        ? cause.message
-        : "Something went wrong. Please try again.";
+    const aborted = (cause as { name?: string } | null)?.name === "AbortError";
+    if (!aborted) {
+      error.textContent =
+        cause instanceof Error
+          ? cause.message
+          : "Something went wrong. Please try again.";
+    }
   } finally {
-    window.clearInterval(workflowTimer);
+    window.clearTimeout(slowTimer);
+    activeAnalysisController = null;
     loading.classList.add("hidden");
+    void loadQuota();
   }
+});
+
+$("#cancel-analysis").addEventListener("click", () => {
+  activeAnalysisController?.abort();
 });
 
 document.addEventListener("keydown", (event) => {
@@ -1165,4 +1758,6 @@ document.addEventListener("keydown", (event) => {
 });
 
 renderCriteria();
+applySetupMode();
+renderPriorityChips();
 updateHistoryCount();
