@@ -25,7 +25,9 @@ For each decision, Counterpoint:
 6. **Judges** the trade-offs and produces a recommendation, confidence estimate, and change triggers.
 7. **Learns** from the eventual outcome when the user reports what happened.
 
-Users can compare two to five options, add personal context, define weighted criteria, attach one JPG/PNG/WebP image for visual analysis, test alternate scenarios, and save decision history. Text fields, criteria, and weights are restored from a per-account `sessionStorage` draft after refresh; attached image files are not retained. Decision history is paginated, with 20 decisions shown per page.
+Users can compare two to five options, add personal context, define weighted criteria, attach one JPG/PNG/WebP image for visual analysis, test alternate scenarios, and save decision history. When the options are unclear, a lightweight framing step (`POST /api/frame`) suggests candidate paths that the user reviews and edits before analysis. Text fields, criteria, and weights are restored from a per-account `sessionStorage` draft after refresh; attached image files are not retained. Decision history is paginated, with 20 decisions shown per page.
+
+The app opens on a public landing page with a clearly labeled sample decision brief; no account is needed to view it. Sign-up and sign-in gate only running and saving personal decisions. Signed-in users get a decision lifecycle on top of the analysis: a per-decision timeline, an optional revisit date, scenario tests, outcome capture, per-decision export/deletion, and account-level data export, password change, and account deletion. Fair-use quotas (including a separate budget for framing suggestions) are shown in the form before they are reached.
 
 ## Architecture
 
@@ -56,13 +58,13 @@ Measured locally on **Windows (OS build 10.0.26300), PowerShell 5.1, Node.js 24.
 
 | Metric | Measured result |
 |---|---:|
-| `npm run build` wall time | 2.81 s |
-| Vite build duration | 241 ms |
-| JavaScript bundle, before compression | 47.95 KB |
-| CSS bundle, before compression | 43.43 KB |
-| Generated `dist/` output | 110,987 bytes across 5 files |
-| Backend unittest suite | 3 tests discovered; 1.964 s test-runner time |
-| `python -m unittest discover -s backend -p "test_*.py" -v` wall time | 3.29 s |
+| `npm run build` wall time | 2.08 s |
+| Vite build duration | ~240 ms |
+| JavaScript bundle, before compression | 77.60 KB |
+| CSS bundle, before compression | 53.95 KB |
+| Generated `dist/` output | 154,287 bytes across 3 files |
+| Backend unittest suite | 8 tests discovered; ~4.8 s wall time |
+| `python -m unittest discover -s backend -p "test_*.py" -v` wall time | 4.75 s |
 | SQLite connection timeout | 10 s |
 | Provider request timeout | 90 s |
 
@@ -72,6 +74,7 @@ Measured locally on **Windows (OS build 10.0.26300), PowerShell 5.1, Node.js 24.
 - **5 MB** maximum decoded image size.
 - **30** saved outcomes included in one learning review.
 - **6** full analyses per account per hour.
+- **12** framing/suggested-path calls per account per hour.
 - **20** scenario reassessments per account per hour.
 - **4** learning reviews per account per day.
 - Scorecard values use a **0–5** fit scale and include every option/criterion pair when provider output is valid.
@@ -159,12 +162,19 @@ Authentication endpoints also enforce per-IP attempt limits. Full analyses make 
 - `POST /api/auth/login` — start an email/password session
 - `POST /api/auth/logout` — end the current session
 - `GET /api/auth/me` — get the current signed-in user
+- `POST /api/frame` — suggest decision framing and candidate options (does not save a decision)
+- `GET /api/quota` — report remaining fair-use quota without consuming it
 - `POST /api/debate` — create and save a decision analysis
 - `GET /api/decisions?limit=20&offset=0` — list a page of the signed-in user's decisions; the response includes total decision and recorded-outcome counts
 - `DELETE /api/decisions` — clear saved decisions
+- `DELETE /api/decisions/{id}` — delete one saved decision
+- `PATCH /api/decisions/{id}/revisit` — set or clear a revisit date
 - `PATCH /api/decisions/{id}/outcome` — record the decision outcome and ratings
 - `POST /api/decisions/{id}/scenario` — reassess a saved decision with new weights
 - `POST /api/decisions/learning-review` — review up to 30 reported outcomes
+- `GET /api/me/export` — download a JSON export of the account and all saved decisions
+- `POST /api/auth/password` — change the account password and revoke other sessions
+- `DELETE /api/me` — permanently delete the account and all associated data
 
 `POST /api/debate` accepts `topic`, `criteria`, optional `options`, `mind_changer`, `context`, and `weights`. Options must contain two to five paths. An optional image can be sent as base64 using `image_data`, `image_mime`, and `image_name`; supported types are JPEG, PNG, and WebP, with a decoded size limit of 5 MB.
 
@@ -176,7 +186,8 @@ Authentication endpoints also enforce per-IP attempt limits. Full analyses make 
 - Decision details, generated analysis, outcome notes, and feedback ratings are saved in the application database.
 - An unfinished draft's text fields, criteria, and weights are stored in the browser tab's `sessionStorage`, scoped to the signed-in account; the draft is cleared after an analysis succeeds or when a new decision is started. Image files are never stored in that draft.
 - A learning review sends up to 30 saved decisions, outcome notes, and ratings to Gemini when requested.
-- Use **Clear history** in the app to delete saved decisions.
+- Use **Clear history** in the app to delete saved decisions, or **Export my data** / **Delete account** in the account menu for account-level controls.
+- Revisit dates are stored on the decision and shown in history; no reminder emails are sent.
 
 Do not submit information you are not comfortable sending to these providers or storing in your account. Provider data handling is subject to the policies and settings of Groq, Google Gemini, and Tavily.
 
@@ -191,7 +202,14 @@ Do not submit information you are not comfortable sending to these providers or 
 ├── public/                     # Static assets
 ├── src/
 │   ├── main.ts                 # Frontend UI and API integration
-│   └── style.css               # Application styles
+│   ├── api.ts                  # Typed API client helpers
+│   ├── landing.ts              # Public landing page and sample brief
+│   ├── observatory.ts          # Decision Observatory visual map
+│   ├── renderText.ts           # Structured text rendering helpers
+│   ├── counter.ts              # Utility helpers
+│   ├── style.css               # Application styles
+│   ├── landing.css             # Landing page styles
+│   └── *.test.ts               # Frontend unit tests (vitest)
 ├── index.html
 ├── render.yaml                 # Render API service
 └── vercel.json                 # Vercel frontend and API rewrite
@@ -207,7 +225,7 @@ python -m unittest discover -s backend -p "test_*.py" -v
 
 ## Current limitations
 
-- There is no email verification, password reset, or account deletion flow.
+- There is no email verification or password reset flow; password can only be changed while signed in.
 - Google sign-in is not available. Existing Google-only accounts have no password credential and cannot sign in; their stored records are preserved.
 - Outcome reviews use user-reported notes and ratings and are not independently verified.
 - Criterion scores and confidence are model estimates and are not calibrated against real-world outcomes.
