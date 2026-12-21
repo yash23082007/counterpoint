@@ -29,7 +29,7 @@ from validation import calculate_weighted_totals, normalize_scorecard_rows
 from workflow_events import emit, stream_workflow
 from decision_insights import similar_decisions, summarize_outcomes
 
-load_dotenv(os.path.join(os.path.dirname(__file__), ".env"))
+load_dotenv(os.path.join(os.path.dirname(__file__), ".env"), encoding="utf-8-sig")
 
 app = FastAPI(title="Counterpoint API", version="1.0.0")
 logger = logging.getLogger(__name__)
