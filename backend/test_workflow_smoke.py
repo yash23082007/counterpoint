@@ -393,6 +393,28 @@ class WorkflowSmokeTest(unittest.TestCase):
             ],
         )
 
+    def test_failed_frame_call_refunds_quota(self):
+        async def fail_groq(*_args, **_kwargs):
+            raise RuntimeError("provider down")
+
+        with (
+            patch.object(api, "groq_completion", fail_groq),
+            TestClient(api.app) as client,
+        ):
+            signup = client.post("/api/auth/signup", json={
+                "email": "frame-refund@example.org",
+                "password": "long-enough-frame-pass",
+            })
+            self.assertEqual(signup.status_code, 200, signup.text)
+            before = client.get("/api/quota").json()["quotas"]["decision-framing"]["used"]
+            response = client.post("/api/frame", json={
+                "topic": "Should I relocate for a new job?",
+            })
+            after = client.get("/api/quota").json()["quotas"]["decision-framing"]["used"]
+
+        self.assertEqual(response.status_code, 502)
+        self.assertEqual(after, before)
+
     def test_learning_review_passes_records_as_prompt_not_image(self):
         observed = {}
 

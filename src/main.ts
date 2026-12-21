@@ -354,12 +354,14 @@ async function loadQuota() {
       >;
     }>("/api/quota");
     const analysis = data.quotas["decision-analysis"];
+    const framing = data.quotas["decision-framing"];
     if (!analysis) {
       note.textContent = "";
       return;
     }
+    const parts = ["Free plan"];
     if (analysis.remaining > 0) {
-      note.textContent = `Free plan · ${analysis.remaining} of ${analysis.limit} analyses left in this window.`;
+      parts.push(`${analysis.remaining} of ${analysis.limit} analyses left in this window`);
     } else {
       const reset = analysis.resets_at
         ? new Date(analysis.resets_at * 1000).toLocaleTimeString(undefined, {
@@ -367,8 +369,16 @@ async function loadQuota() {
             minute: "2-digit",
           })
         : "";
-      note.textContent = `Analysis limit reached — it resets ${reset || "soon"}.`;
+      parts.push(`analysis limit reached — it resets ${reset || "soon"}`);
     }
+    if (framing) {
+      parts.push(
+        framing.remaining > 0
+          ? `${framing.remaining} of ${framing.limit} path suggestions left`
+          : "path suggestions limit reached",
+      );
+    }
+    note.textContent = `${parts.join(" · ")}.`;
   } catch {
     note.textContent = "";
   }
@@ -1767,6 +1777,7 @@ $("#suggest-options").addEventListener("click", async () => {
       ${frame.research_angles.length ? `<div class="frame-section"><span class="argument-label">RESEARCH ANGLES</span>${listHtml(frame.research_angles)}</div>` : ""}
     `;
     optionsEl.value = frame.suggested_options.join("\n");
+    void loadQuota();
   } catch {
     errorEl.textContent = "Could not reach the server. Check your connection and try again.";
     resultsEl.innerHTML = "";

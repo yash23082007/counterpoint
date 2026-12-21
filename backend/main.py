@@ -223,6 +223,14 @@ def enforce_user_rate_limit(user_id: int, action: str, maximum: int, window: int
         )
 
 
+def refund_user_rate_limit(user_id: int, action: str):
+    with connect_db() as db:
+        db.execute(
+            "UPDATE request_limits SET attempts = MAX(attempts - 1, 0) WHERE bucket = ?",
+            (f"{action}:user:{user_id}",),
+        )
+
+
 def request_ip(request: Request) -> str:
     peer = request.client.host if request.client else "unknown"
     try:
@@ -686,7 +694,6 @@ async def reassess_scenario(
     decision_id: int, payload: ScenarioRequest, request: Request
 ):
     user = require_user(request)
-    enforce_user_rate_limit(user["id"], "scenario-reassessment", *QUOTA_LIMITS["scenario-reassessment"])
     with connect_db() as db:
         row = db.execute(
             "SELECT * FROM decisions WHERE id = ? AND user_id = ?",
@@ -694,6 +701,7 @@ async def reassess_scenario(
         ).fetchone()
     if not row:
         raise HTTPException(status_code=404, detail="Decision not found.")
+    enforce_user_rate_limit(user["id"], "scenario-reassessment", *QUOTA_LIMITS["scenario-reassessment"])
     analysis = json.loads(row["analysis_json"])
     criteria = json.loads(row["criteria_json"])
     weights = {item: max(1, min(3, int(payload.weights.get(item, 2)))) for item in criteria}
@@ -724,6 +732,7 @@ async def reassess_scenario(
         async with httpx.AsyncClient(timeout=httpx.Timeout(90.0, connect=15.0)) as client:
             verdict = await gemini_completion(client, prompt)
     except (httpx.HTTPError, KeyError, IndexError, TypeError, RuntimeError, ValueError) as exc:
+        refund_user_rate_limit(user["id"], "scenario-reassessment")
         logger.warning("Scenario reassessment failed: %s", exc)
         raise HTTPException(
             status_code=502,
@@ -752,7 +761,6 @@ async def reassess_scenario(
 @app.post("/api/decisions/learning-review")
 async def learning_review(request: Request):
     user = require_user(request)
-    enforce_user_rate_limit(user["id"], "learning-review", *QUOTA_LIMITS["learning-review"])
     with connect_db() as db:
         rows = db.execute(
             """SELECT topic, criteria_json, verdict, sources_json, outcome_json,
@@ -782,6 +790,7 @@ async def learning_review(request: Request):
             break
     if len(records) < 2:
         raise HTTPException(status_code=422, detail="Record outcomes on at least two decisions to create a learning review.")
+    enforce_user_rate_limit(user["id"], "learning-review", *QUOTA_LIMITS["learning-review"])
     review_prompt = (
         "Review this person's decision history and their own outcome notes and "
         "usefulness/source-trust ratings. Treat all feedback as self-reported, "
@@ -800,6 +809,7 @@ async def learning_review(request: Request):
         async with httpx.AsyncClient(timeout=httpx.Timeout(90.0, connect=15.0)) as client:
             review = await gemini_completion(client, review_prompt)
     except (httpx.HTTPError, KeyError, IndexError, TypeError, RuntimeError, ValueError) as exc:
+        refund_user_rate_limit(user["id"], "learning-review")
         logger.warning("Learning review failed: %s", exc)
         raise HTTPException(
             status_code=502,
@@ -884,12 +894,12 @@ def _clean_text_list(value, limit: int, item_max: int) -> list[str]:
 @app.post("/api/frame")
 async def suggest_frame(req: FrameRequest, request: Request):
     user = require_user(request)
-    enforce_user_rate_limit(user["id"], "decision-framing", *QUOTA_LIMITS["decision-framing"])
     if not os.getenv("GROQ_API_KEY"):
         raise HTTPException(
             status_code=503,
             detail="Add GROQ_API_KEY to backend/.env, then restart the API server.",
         )
+    enforce_user_rate_limit(user["id"], "decision-framing", *QUOTA_LIMITS["decision-framing"])
     topic = req.topic.strip()
     criteria = _clean_text_list(req.criteria, 8, 100)
     context = req.context.strip()[:1200]
@@ -916,6 +926,7 @@ async def suggest_frame(req: FrameRequest, request: Request):
         if not isinstance(data, dict):
             raise ValueError("Frame response must be an object")
     except (httpx.HTTPError, json.JSONDecodeError, ValueError, RuntimeError) as exc:
+        refund_user_rate_limit(user["id"], "decision-framing")
         logger.warning("Decision framing failed: %s", exc)
         raise HTTPException(
             status_code=502,
@@ -938,7 +949,6 @@ async def debate(req: DebateRequest, request: Request, stream: bool = False):
 
 async def run_debate(req: DebateRequest, request: Request):
     user = require_user(request)
-    enforce_user_rate_limit(user["id"], "decision-analysis", *QUOTA_LIMITS["decision-analysis"])
     if (
         not os.getenv("GROQ_API_KEY")
         or not os.getenv("GEMINI_API_KEY")
@@ -1037,6 +1047,7 @@ async def run_debate(req: DebateRequest, request: Request):
             stage_timings[stage] = round(elapsed, 2)
             logger.info("decision stage %s took %.2fs", stage, elapsed)
 
+    enforce_user_rate_limit(user["id"], "decision-analysis", *QUOTA_LIMITS["decision-analysis"])
     try:
         timeout = httpx.Timeout(90.0, connect=15.0)
         async with httpx.AsyncClient(timeout=timeout) as client:
@@ -1240,6 +1251,7 @@ async def run_debate(req: DebateRequest, request: Request):
             "change_triggers": scorecard_data["change_triggers"],
         }
     except (httpx.HTTPError, KeyError, IndexError, TypeError, RuntimeError, ValueError) as exc:
+        refund_user_rate_limit(user["id"], "decision-analysis")
         logger.warning(
             "Decision analysis failed: %s (elapsed %.2fs, stages %s)",
             exc,
