@@ -1,8 +1,43 @@
+import asyncio
 import base64
 import os
+import random
 from typing import Any
 
 import httpx
+
+RETRYABLE_STATUSES = {429, 502, 503, 504}
+RATE_LIMIT_MAX_RETRIES = 3
+RATE_LIMIT_MAX_DELAY = 65.0
+TRANSIENT_MAX_DELAY = 8.0
+
+
+def _retry_after_seconds(response: httpx.Response, fallback: float) -> float:
+    raw = response.headers.get("retry-after", "")
+    try:
+        seconds = float(raw)
+    except ValueError:
+        seconds = fallback
+    return min(max(seconds, 1.0), RATE_LIMIT_MAX_DELAY)
+
+
+async def _post_with_rate_limit_retry(
+    client: httpx.AsyncClient,
+    url: str,
+    *,
+    headers: dict[str, str],
+    payload: dict[str, Any],
+) -> httpx.Response:
+    for attempt in range(RATE_LIMIT_MAX_RETRIES + 1):
+        response = await client.post(url, headers=headers, json=payload)
+        if response.status_code not in RETRYABLE_STATUSES or attempt == RATE_LIMIT_MAX_RETRIES:
+            return response
+        if response.status_code == 429:
+            delay = _retry_after_seconds(response, 5.0) + random.uniform(0, 2)
+        else:
+            delay = min(2.0 * (attempt + 1), TRANSIENT_MAX_DELAY) + random.uniform(0, 1)
+        await asyncio.sleep(delay)
+    raise AssertionError("unreachable")
 
 
 async def groq_completion(
@@ -22,10 +57,11 @@ async def groq_completion(
     }
     if json_mode:
         payload["response_format"] = {"type": "json_object"}
-    response = await client.post(
+    response = await _post_with_rate_limit_retry(
+        client,
         "https://api.groq.com/openai/v1/chat/completions",
         headers={"Authorization": f"Bearer {key}"},
-        json=payload,
+        payload=payload,
     )
     if response.is_error:
         raise RuntimeError(f"Groq request failed ({response.status_code})")
@@ -58,10 +94,11 @@ async def gemini_completion(
     key = os.getenv("GEMINI_API_KEY")
     if not key:
         raise RuntimeError("GEMINI_API_KEY is not configured in backend/.env")
-    response = await client.post(
+    response = await _post_with_rate_limit_retry(
+        client,
         f"https://generativelanguage.googleapis.com/v1beta/models/{os.getenv('GEMINI_MODEL', 'gemini-2.5-flash')}:generateContent",
         headers={"x-goog-api-key": key},
-        json={
+        payload={
             "systemInstruction": {"parts": [{"text": system_prompt}]},
             "contents": [{
                 "role": "user",
@@ -100,10 +137,11 @@ async def tavily_search(
     key = os.getenv("TAVILY_API_KEY")
     if not key:
         raise RuntimeError("TAVILY_API_KEY is not configured in backend/.env")
-    response = await client.post(
+    response = await _post_with_rate_limit_retry(
+        client,
         "https://api.tavily.com/search",
         headers={"Authorization": f"Bearer {key}"},
-        json={
+        payload={
             "query": query,
             "search_depth": "basic",
             "max_results": 5,

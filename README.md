@@ -29,6 +29,18 @@ Users can compare two to five options, add personal context, define weighted cri
 
 The app opens on a public landing page with a clearly labeled sample decision brief; no account is needed to view it. Sign-up and sign-in gate only running and saving personal decisions. Signed-in users get a decision lifecycle on top of the analysis: a per-decision timeline, an optional revisit date, scenario tests, outcome capture, per-decision export/deletion, and account-level data export, password change, and account deletion. Fair-use quotas (including a separate budget for framing suggestions) are shown in the form before they are reached.
 
+## Workspace and AI coordination
+
+The signed-in overview shows saved decisions, recorded outcomes, due revisits, and helpfulness ratings. The decision form suggests related saved topics using local TF-IDF cosine similarity over the 500 most recent topics. This is lexical retrieval and can miss paraphrases. It does not train a custom model.
+
+The framing model can select a numbered criterion to focus the first search. The research model can request one additional search on a supplied criterion. The backend validates the selections, executes the bounded searches, and passes the evidence to the parallel advocates and reviewers before final synthesis. The brief records the research choices and stage timings. No agent takes actions on the user's behalf.
+
+The analysis endpoint supports newline-delimited JSON progress events with `POST /api/debate?stream=true`. The frontend also accepts the original JSON response for older deployments. Streaming depends on the hosting proxy forwarding chunks promptly. Cancelling a request stops the client stream and attempts to cancel ongoing work, although a provider may already have processed a request.
+
+The scorecard uses color and numeric labels for rough fit estimates. Outcome ratings describe user feedback and do not measure factual accuracy. Language and image analysis use pretrained provider models. Counterpoint has no custom deep-learning training pipeline.
+
+Run `python backend/evaluate_retrieval.py` for a reproducible toy comparison of TF-IDF and word overlap using top-1 accuracy and mean reciprocal rank. The eight manually labeled queries are a demonstration dataset. They are too small to establish retrieval quality on real decisions.
+
 ## Architecture
 
 ```text

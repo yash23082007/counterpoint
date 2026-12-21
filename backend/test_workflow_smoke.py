@@ -21,6 +21,49 @@ import main as api  # noqa: E402
 
 
 class WorkflowSmokeTest(unittest.TestCase):
+    def test_streamed_research_focus_and_followup(self):
+        queries = []
+
+        async def search(_client, query):
+            queries.append(query)
+            return [{"title": f"Source {len(queries)}", "url": f"https://example.org/{len(queries)}",
+                     "content": "Example evidence", "published_date": None}]
+
+        async def groq(_client, system, _prompt, json_mode=False):
+            if system.startswith("You are the decision framer"):
+                return "Decision frame\nRESEARCH_FOCUS: 2"
+            if system.startswith("You are the evidence researcher"):
+                return "Review [1]\nFOLLOWUP_CRITERION: 1"
+            if json_mode:
+                return json.dumps({"confidence": "Medium", "scorecard": [], "change_triggers": []})
+            return "Role response"
+
+        async def gemini(_client, _prompt, **_kwargs):
+            return "Recommendation"
+
+        with (patch.object(api, "tavily_search", search),
+              patch.object(api, "groq_completion", groq),
+              patch.object(api, "gemini_completion", gemini),
+              TestClient(api.app) as client):
+            client.post("/api/auth/signup", json={"email": "stream@example.org", "password": "long-enough-stream-pass"})
+            response = client.post("/api/debate?stream=true", json={
+                "topic": "Should I change my commute?", "criteria": ["Cost", "Time"],
+                "options": ["Train", "Drive"],
+            })
+            self.assertEqual(response.status_code, 200)
+            events = [json.loads(line) for line in response.text.splitlines()]
+            self.assertEqual(events[-1]["type"], "result")
+            result = events[-1]["data"]
+            self.assertEqual(result["analysis"]["workflow"]["research_focus"], "Time")
+            self.assertEqual(result["analysis"]["workflow"]["followup_criterion"], "Cost")
+            self.assertEqual(len(result["sources"]), 2)
+            self.assertEqual(len(queries), 2)
+            self.assertIn("Time", queries[0])
+            self.assertIn("Cost", queries[1])
+            self.assertTrue(any(e.get("stage") == "judge" and e.get("status") == "complete" for e in events))
+            self.assertEqual(client.get("/api/insights").json()["decisions"], 1)
+            self.assertEqual(client.get(f"/api/decisions/{result['id']}").status_code, 200)
+
     def test_scorecard_normalization_rejects_bad_rows_and_fills_missing_pairs(self):
         rows, has_missing = api.normalize_scorecard_rows(
             [

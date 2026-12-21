@@ -65,7 +65,7 @@ export function landingMarkup() {
         <details class="landing-disclosure">
           <summary>How the analysis works</summary>
           <div class="disclosure-content">
-            <p>Counterpoint uses a preset, role-based model workflow to frame a choice, research, compare arguments, challenge assumptions, and weigh your criteria. These roles do not independently plan tasks, operate tools, or take actions. AI can be wrong; verify important facts.</p>
+            <p>Counterpoint coordinates specialized model roles to frame a choice, review evidence, compare arguments, challenge assumptions, and weigh your criteria. The researcher can request one additional search on a selected criterion. You review the brief and make the final decision. AI can be wrong; verify important facts.</p>
           </div>
         </details>
         <details class="landing-disclosure">

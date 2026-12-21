@@ -1,9 +1,11 @@
 import "./style.css";
 import "./landing.css";
-import { apiRequest, formatApiError } from "./api";
+import "./workspace.css";
+import { apiRequest } from "./api";
 import { escapeHtml, formatText } from "./renderText";
 import { landingMarkup, sampleBriefMarkup, sampleBriefData } from "./landing";
 import { observatoryMarkup, type ObservatoryPath } from "./observatory";
+import { readWorkflowResponse, stageLabels, type StageEvent } from "./workflow";
 
 type DebateResult = {
   id?: number;
@@ -95,6 +97,7 @@ app.innerHTML = `
     <aside class="sidebar">
       <a class="brand" href="#" aria-label="Counterpoint home"><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M4.5 7.5h13m0 0-3-3m3 3-3 3M19.5 16.5h-13m0 0 3-3m-3 3 3 3"/></svg></span><span>Counterpoint</span></a>
       <div class="side-label">Workspace</div>
+      <button class="nav-item" id="show-overview"><span>▦</span> Overview</button>
       <button class="nav-item active" id="new-decision"><span>✳</span> New decision <kbd>⌘ N</kbd></button>
       <button class="nav-item" id="show-history"><span>◷</span> Decision history <span class="history-count"></span></button>
       <div class="side-label criteria-label">Your criteria <button id="edit-criteria" class="tiny-button" aria-label="Edit criteria">Edit</button></div>
@@ -107,8 +110,9 @@ app.innerHTML = `
       </div>
     </aside>
     <main class="main-content">
-      <nav class="mobile-nav" aria-label="Workspace navigation"><button type="button" data-mobile-action="new" aria-current="page"><span aria-hidden="true">✳</span><b>New</b></button><button type="button" data-mobile-action="history"><span aria-hidden="true">◷</span><b>History</b></button><button type="button" data-mobile-action="criteria"><span aria-hidden="true">☷</span><b>Criteria</b></button><button type="button" data-mobile-action="account"><span aria-hidden="true">◉</span><b>Account</b></button></nav>
+      <nav class="mobile-nav" aria-label="Workspace navigation"><button type="button" data-mobile-action="overview"><span aria-hidden="true">▦</span><b>Overview</b></button><button type="button" data-mobile-action="new" aria-current="page"><span aria-hidden="true">✳</span><b>New</b></button><button type="button" data-mobile-action="history"><span aria-hidden="true">◷</span><b>History</b></button><button type="button" data-mobile-action="criteria"><span aria-hidden="true">☷</span><b>Criteria</b></button><button type="button" data-mobile-action="account"><span aria-hidden="true">◉</span><b>Account</b></button></nav>
       <header class="topbar"><div class="breadcrumb">Decisions <span>/</span> <b>New decision</b></div><div class="top-actions"><span id="user-email" class="user-email"></span><button class="text-btn" id="logout">Sign out</button><button class="text-btn" id="how-it-works">How it works <span>↗</span></button><button type="button" class="theme-toggle" aria-label="Switch to light theme" title="Switch to light theme">☼ Light</button></div></header>
+      <section class="workspace-overview hidden" id="workspace-overview"></section>
       <section class="intro"><div class="eyebrow"><span class="pulse"></span> EVIDENCE-LED DECISIONS</div><h1>Think it through.<br><em>Then decide.</em></h1><p>Put a real decision on trial. The team compares each path against your criteria<br class="desktop-only"> before a judge weighs the trade-offs.</p></section>
       <section class="decision-card" id="decision-card">
         <div class="card-heading"><div><span class="step-number">01</span><h2>What are you deciding?</h2></div></div>
@@ -116,6 +120,7 @@ app.innerHTML = `
         <div class="setup-mode"><span>SETUP MODE</span><div><button type="button" data-mode="quick" class="mode-toggle selected">Quick start</button><button type="button" data-mode="full" class="mode-toggle">More context</button></div></div>
         <label class="field-label" for="topic">Describe the decision you’re facing</label>
         <textarea id="topic" rows="3" maxlength="1200" placeholder="e.g. Should I leave my stable job to join an early-stage startup?"></textarea>
+        <div id="related-decisions" class="related-decisions hidden" aria-live="polite"></div>
         <div class="input-meta"><span>Be as specific as you like. Your topic is sent to the AI and search providers to generate this analysis.</span><span id="char-count">0 / 1200</span></div>
         <div class="decision-setup">
           <div class="setup-heading"><span class="setup-index">A</span><div><strong>Name the paths you’re weighing</strong><small>Optional. Add 2–5 options, one per line. If left blank, the analysis compares proceeding with the proposed choice against not proceeding.</small></div></div>
@@ -151,14 +156,14 @@ app.innerHTML = `
         <div class="quota-note" id="quota-note" role="status"></div>
         <div class="deployment-warning hidden" id="deployment-warning" role="status"></div>
       </section>
-      <section class="loading-card hidden" id="loading-card" aria-live="polite"><div class="loading-orbit" aria-hidden="true"><span></span><span></span><span></span></div><div class="eyebrow">ROLE-BASED ANALYSIS</div><h2>Testing the decision from every side.</h2><p id="loading-step" role="status">Analysis is running. It may take a little while; the complete brief will appear when it is ready.</p><button type="button" class="secondary-button loading-cancel" id="cancel-analysis">Cancel analysis</button></section>
+      <section class="loading-card hidden" id="loading-card"><div class="eyebrow"><span class="pulse"></span> LIVE WORKFLOW</div><h2>Testing the decision from every side.</h2><p id="loading-step" role="status">Connecting to the analysis service…</p><ol class="live-stages" id="live-stages"></ol><button type="button" class="secondary-button loading-cancel" id="cancel-analysis">Cancel analysis</button></section>
       <section class="results hidden" id="results"></section>
       <section class="history-view hidden" id="history-view"></section>
       <footer class="page-footer"><span>COUNTERPOINT</span><span>Groq · Gemini · Tavily</span></footer>
     </main>
   </div>
   <dialog id="criteria-dialog"><form method="dialog" class="dialog-card"><button class="dialog-close" aria-label="Close">×</button><span class="eyebrow">PERSONALIZE YOUR DEBATE</span><h2>Your decision criteria</h2><p>Add what you want the judge to prioritize. One per line.</p><textarea id="criteria-input" rows="6"></textarea><div class="dialog-actions"><button class="cancel-button">Cancel</button><button class="save-button" id="save-criteria" value="save">Save criteria</button></div></form></dialog>
-  <dialog id="help-dialog"><form method="dialog" class="dialog-card help-card"><button class="dialog-close" aria-label="Close">×</button><span class="eyebrow">A CLEARER WAY TO CHOOSE</span><h2>How Counterpoint works</h2><div class="help-step"><b>01</b><p><strong>Frame the decision.</strong><br>A framing agent identifies assumptions and missing paths. Add context, priorities, and an optional image.</p></div><div class="help-step"><b>02</b><p><strong>Research the evidence.</strong><br>A researcher checks source relevance. Two advocates then make the strongest fair case on each side.</p></div><div class="help-step"><b>03</b><p><strong>Challenge the debate.</strong><br>A red team searches for blind spots before the judge weighs your criteria and gives a confidence-rated view.</p></div><div class="help-step"><b>04</b><p><strong>Stress-test and learn.</strong><br>Use the scorecard and priority sliders to explore alternate scenarios. Record what happened to learn from the decision.</p></div><p class="help-note">Images are sent to Gemini for analysis. AI analysis can be wrong; check source links and verify important facts.</p><button class="save-button">Got it</button></form></dialog>
+  <dialog id="help-dialog"><form method="dialog" class="dialog-card help-card"><button class="dialog-close" aria-label="Close">×</button><span class="eyebrow">A CLEARER WAY TO CHOOSE</span><h2>How Counterpoint works</h2><div class="help-step"><b>01</b><p><strong>Frame the decision.</strong><br>A framing agent identifies assumptions and missing paths. Add context, priorities, and an optional image.</p></div><div class="help-step"><b>02</b><p><strong>Research the evidence.</strong><br>A researcher checks source relevance and can request one additional search on a criterion. Two advocates then make the strongest fair case on each side.</p></div><div class="help-step"><b>03</b><p><strong>Challenge the debate.</strong><br>A red team searches for blind spots before the judge weighs your criteria and gives a confidence-rated view.</p></div><div class="help-step"><b>04</b><p><strong>Stress-test and learn.</strong><br>Use the scorecard and priority sliders to explore alternate scenarios. Record what happened to learn from the decision.</p></div><p class="help-note">Images are sent to Gemini for analysis. AI analysis can be wrong; check source links and verify important facts.</p><button class="save-button">Got it</button></form></dialog>
   <dialog id="sample-dialog" aria-labelledby="sample-brief-title"><form method="dialog" class="dialog-card sample-card"><button class="dialog-close" aria-label="Close sample brief">×</button>${sampleBriefMarkup(sampleBriefData)}</form></dialog>
   <dialog id="password-dialog" aria-labelledby="password-title"><div class="dialog-card"><button class="dialog-close" id="close-password-dialog" aria-label="Close">×</button><span class="eyebrow">ACCOUNT SECURITY</span><h2 id="password-title">Change password</h2><form id="password-form"><label for="current-password">Current password</label><input id="current-password" type="password" autocomplete="current-password" required maxlength="128"><label for="new-password">New password</label><input id="new-password" type="password" autocomplete="new-password" minlength="12" required maxlength="128"><label for="confirm-new-password">Confirm new password</label><input id="confirm-new-password" type="password" autocomplete="new-password" minlength="12" required maxlength="128"><div class="auth-error" id="password-error" role="alert"></div><div class="dialog-actions"><button type="button" class="cancel-button" id="cancel-password">Cancel</button><button type="submit" class="save-button">Update password</button></div></form><p class="help-note">Use at least 12 characters. Other signed-in sessions will be signed out.</p></div></dialog>
   <dialog id="account-dialog" aria-labelledby="account-title"><div class="dialog-card"><button class="dialog-close" id="close-account-dialog" aria-label="Close">×</button><span class="eyebrow">YOUR ACCOUNT</span><h2 id="account-title">Account &amp; data</h2><p class="dialog-card-desc">Export everything Counterpoint stores for you, change your password, or permanently delete your account.</p><div class="dialog-actions account-dialog-actions"><button type="button" class="secondary-button" id="mobile-export-data">Export my data</button><button type="button" class="secondary-button" id="mobile-change-password">Change password</button><button type="button" class="secondary-button account-danger" id="mobile-delete-account">Delete account</button></div></div></dialog>
@@ -197,6 +202,32 @@ const decisionContextInput = $("#decision-context") as HTMLTextAreaElement;
 const decisionImageInput = $("#decision-image") as HTMLInputElement;
 const imagePreview = $("#image-preview") as HTMLImageElement;
 const imageStatus = $("#image-status");
+
+let relatedTimer: number | undefined;
+let relatedVersion = 0;
+topicInput.addEventListener("input", () => {
+  window.clearTimeout(relatedTimer);
+  const version = ++relatedVersion;
+  const panel = $("#related-decisions");
+  panel.classList.add("hidden");
+  const topic = topicInput.value.trim();
+  if (topic.length < 12 || activeUserId === null) return;
+  relatedTimer = window.setTimeout(async () => {
+    try {
+      const data = await apiRequest<{ matches: { id: number; topic: string; similarity: number }[] }>(
+        "/api/insights/similar", { method: "POST", body: JSON.stringify({ topic }) },
+      );
+      if (version !== relatedVersion || !data.matches.length) return;
+      panel.innerHTML = `<span class="argument-label">RELATED SAVED DECISIONS</span>${data.matches.map((item) =>
+        `<button type="button" data-related="${item.id}">${escapeHtml(item.topic)} <span>→</span></button>`).join("")}<small>Matched by shared words in your saved topics.</small>`;
+      panel.classList.remove("hidden");
+      panel.querySelectorAll<HTMLButtonElement>("[data-related]").forEach((button) =>
+        button.addEventListener("click", () => void openSavedDecision(Number(button.dataset.related), panel)));
+    } catch {
+      // Related decisions are optional and should never block the form.
+    }
+  }, 600);
+});
 
 function renderCriteria() {
   $(".criteria-list").innerHTML =
@@ -393,6 +424,10 @@ async function loadHistory(page = 0) {
 function enterWorkspace(user: { id: number; email: string }) {
   if (activeUserId !== user.id) {
     activeUserId = user.id;
+    insightSummary = null;
+    history = [];
+    historyTotal = 0;
+    historyOutcomes = 0;
     criteria = [...starterCriteria];
     criteriaWeights = Object.fromEntries(starterCriteria.map((item) => [item, 2]));
     topicInput.value = "";
@@ -408,30 +443,101 @@ function enterWorkspace(user: { id: number; email: string }) {
   $("#landing-view").classList.add("hidden");
   $("#auth-view").classList.add("hidden");
   $(".app-shell").classList.remove("hidden");
+  showView(topicInput.value.trim() ? "form" : "overview");
   void checkDeploymentContract();
   void loadQuota();
-  void loadHistory().catch((error) => {
+  void loadHistory().then(() => {
+    if (!$("#workspace-overview").classList.contains("hidden")) renderOverview();
+  }).catch((error) => {
     $("#form-error").textContent = error.message;
   });
 }
 
-function showView(view: "form" | "history") {
+function showView(view: "form" | "history" | "overview") {
   const isHistory = view === "history";
-  card.classList.toggle("hidden", isHistory);
+  const isOverview = view === "overview";
+  card.classList.toggle("hidden", isHistory || isOverview);
+  $(".intro").classList.toggle("hidden", isHistory || isOverview);
+  $("#workspace-overview").classList.toggle("hidden", !isOverview);
   results.classList.add("hidden");
   loading.classList.add("hidden");
   $("#history-view").classList.toggle("hidden", !isHistory);
-  $("#new-decision").classList.toggle("active", !isHistory);
+  $("#new-decision").classList.toggle("active", !isHistory && !isOverview);
+  $("#show-overview").classList.toggle("active", isOverview);
   $("#show-history").classList.toggle("active", isHistory);
   app.querySelectorAll<HTMLButtonElement>("[data-mobile-action]").forEach((button) => {
-    const selected = button.dataset.mobileAction === (isHistory ? "history" : "new");
+    const selected = button.dataset.mobileAction === (isHistory ? "history" : isOverview ? "overview" : "new");
     if (selected) button.setAttribute("aria-current", "page");
     else button.removeAttribute("aria-current");
   });
   $(".breadcrumb").innerHTML = isHistory
     ? "Decisions <span>/</span> <b>History</b>"
-    : "Decisions <span>/</span> <b>New decision</b>";
-  if (isHistory) renderHistory();
+    : isOverview ? "Workspace <span>/</span> <b>Overview</b>" : "Decisions <span>/</span> <b>New decision</b>";
+  if (isHistory) {
+    renderHistory();
+    void loadHistory()
+      .then(() => {
+        if (!$("#history-view").classList.contains("hidden")) renderHistory();
+      })
+      .catch((error) => {
+        $("#form-error").textContent =
+          error instanceof Error ? error.message : "Could not refresh decision history.";
+      });
+  }
+  if (isOverview) {
+    renderOverview();
+    void refreshOverview();
+  }
+}
+
+type InsightSummary = {
+  decisions: number;
+  revisits_due: number;
+  outcomes: { recorded: number; rated: number; helpful: number; partly: number; unhelpful: number };
+};
+let insightSummary: InsightSummary | null = null;
+
+async function refreshOverview() {
+  try {
+    insightSummary = await apiRequest<InsightSummary>("/api/insights");
+    if (!$("#workspace-overview").classList.contains("hidden")) renderOverview();
+  } catch {
+    const status = $("#overview-status");
+    if (status) status.textContent = "Overview statistics are temporarily unavailable.";
+  }
+}
+
+function renderOverview() {
+  const view = $("#workspace-overview");
+  const summary = insightSummary;
+  const recent = history.slice(0, 4);
+  view.innerHTML = `<div class="overview-hero"><div class="eyebrow"><span class="pulse"></span> YOUR WORKSPACE</div><h1>Decision overview.</h1><p>Review your decisions, track outcomes, and start a new analysis.</p><button class="start-button compact" id="overview-new"><span class="button-copy">New decision</span><span class="button-arrow">→</span></button></div>
+    <div class="overview-stats">${[
+      ["Saved decisions", summary ? String(summary.decisions) : "—"],
+      ["Outcomes recorded", summary ? String(summary.outcomes.recorded) : "—"],
+      ["Revisits due", summary ? String(summary.revisits_due) : "—"],
+      ["Rated helpful", summary && summary.outcomes.rated ? summary.outcomes.helpful + " / " + summary.outcomes.rated : "—"],
+    ].map(([label, value]) => `<div class="overview-stat"><span>${label}</span><strong>${value}</strong></div>`).join("")}</div>
+    <p id="overview-status" role="status"></p>
+    <div class="overview-heading"><h2>Recent decisions</h2><button class="text-btn" id="overview-history">View history →</button></div>
+    <div class="overview-recent">${recent.length ? recent.map((item) => `<button class="overview-decision" data-open-decision="${item.id}"><span><strong>${escapeHtml(item.topic)}</strong><small>${item.created_at ? formatDay(item.created_at) : "Saved decision"} · ${item.outcome?.choice ? "Outcome recorded" : "Awaiting outcome"}</small></span><span>→</span></button>`).join("") : '<div class="overview-empty">Your saved decisions will appear here after your first analysis.</div>'}</div>
+    <div class="overview-workflow"><span class="eyebrow">ANALYSIS WORKFLOW</span><h2>From question to decision</h2><p>Framing and research inform separate cases, critical review, criteria scoring, and final synthesis.</p><div class="overview-steps"><span>Frame</span><b>→</b><span>Research</span><b>→</b><span>Compare</span><b>→</b><span>Review</span><b>→</b><span>Synthesize</span></div></div>`;
+  view.querySelector("#overview-new")?.addEventListener("click", () => $("#new-decision").click());
+  view.querySelector("#overview-history")?.addEventListener("click", () => showView("history"));
+  view.querySelectorAll<HTMLButtonElement>("[data-open-decision]").forEach((button) =>
+    button.addEventListener("click", () => void openSavedDecision(Number(button.dataset.openDecision), view)));
+}
+
+async function openSavedDecision(id: number, statusParent: HTMLElement) {
+  try {
+    const decision = await apiRequest<DebateResult>(`/api/decisions/${id}`);
+    displayResult(decision, false);
+  } catch (error) {
+    const status = document.createElement("p");
+    status.className = "form-error";
+    status.textContent = error instanceof Error ? error.message : "Could not open this decision.";
+    statusParent.append(status);
+  }
 }
 
 function historyPreview(text: string) {
@@ -597,7 +703,18 @@ function formatScenarioLabel(scenario: NonNullable<DebateResult["scenarios"]>[nu
 
 function workflowTrailMarkup(completed: boolean) {
   const stages = ["Frame", "Research", "Advocate", "Red team", "Judge"];
-  return `<ol class="workflow-trail ${completed ? "is-complete" : "is-running"}" aria-label="Fixed role-based analysis workflow">${stages.map((stage, index) => `<li data-workflow-stage="${index}"><span class="workflow-index">0${index + 1}</span><strong>${stage}</strong>${completed ? '<span class="workflow-status">Done</span>' : '<span class="workflow-status">Queued</span>'}</li>`).join("")}</ol>`;
+  return `<ol class="workflow-trail ${completed ? "is-complete" : "is-running"}" aria-label="Analysis workflow">${stages.map((stage, index) => `<li data-workflow-stage="${index}"><span class="workflow-index">0${index + 1}</span><strong>${stage}</strong>${completed ? '<span class="workflow-status">Done</span>' : '<span class="workflow-status">Queued</span>'}</li>`).join("")}</ol>`;
+}
+
+function renderLiveStages(stages: Map<string, StageEvent["status"]>, includeImage: boolean) {
+  const order = ["frame", ...(includeImage ? ["image"] : []), "search", "research",
+    ...(stages.has("research-followup") ? ["research-followup"] : []),
+    "advocate-for", "advocate-against", "red-team", "scorecard", "judge"];
+  $("#live-stages").innerHTML = order.map((stage) => {
+    const status = stages.get(stage) ?? "queued";
+    const label = { queued: "Queued", running: "Running", complete: "Done", failed: "Failed" }[status];
+    return `<li class="stage-${status}"><span class="stage-dot" aria-hidden="true"></span><strong>${stageLabels[stage]}</strong><small>${label}</small></li>`;
+  }).join("");
 }
 
 function agentWorkflowMarkup(result: DebateResult) {
@@ -623,7 +740,7 @@ function agentWorkflowMarkup(result: DebateResult) {
     { name: "Red team", label: "AI-generated critique", input: `<p>Reviews the advocate cases, user-supplied decision details, research assessment, and retrieved sources.</p>${commonInput}${visualInput}<p>Case for:</p>${formatText(result.for, sources)}<p>Case against:</p>${formatText(result.against, sources)}<p>Research assessment:</p>${formatText(result.research_review || "No assessment returned.", sources)}${sourceLinks ? `<ul>${sourceLinks}</ul>` : "<p>No search sources were supplied.</p>"}`, uncertainty: "The critique can miss risks or alternatives; it is not an exhaustive review.", body: formatText(result.red_team || "No red-team review was returned.", sources) },
     { name: "Judge", label: "AI-generated recommendation", input: `<p>Considers user-supplied details, evidence, both advocate cases, the red-team review, and the parallel option-by-criterion assessment.</p>${commonInput}${visualInput}<p>Case for:</p>${formatText(result.for, sources)}<p>Case against:</p>${formatText(result.against, sources)}<p>Red-team review:</p>${formatText(result.red_team || "No review returned.", sources)}<p>Research assessment:</p>${formatText(result.research_review || "No assessment returned.", sources)}<p>Parallel criteria evaluator input to Judge:</p>${evaluatorInput}${sourceLinks ? `<ul>${sourceLinks}</ul>` : "<p>No search sources were supplied.</p>"}`, uncertainty: `Confidence: ${escapeHtml(result.confidence ?? "Medium")}. Scores are rough AI judgments, not measurements. The recommendation can be wrong or incomplete.`, body: `${formatText(result.verdict, sources)}${result.scorecard?.length ? `<h4>Criteria evaluator contribution (parallel to red-team review)</h4>${result.scorecard.map((item) => `<p><strong>${escapeHtml(item.option || "Option")} / ${escapeHtml(item.criterion)}:</strong> ${item.score == null ? "No estimate returned" : `${Math.max(0, Math.min(5, Number(item.score) || 0))}/5`}; ${formatText(item.reasoning, sources)}</p>`).join("")}` : ""}${result.change_triggers?.length ? `<h4>AI-generated change triggers</h4><ul>${result.change_triggers.map((trigger) => `<li>${escapeHtml(trigger)}</li>`).join("")}</ul>` : ""}` },
   ];
-  return `<section class="agent-workflow"><div class="agent-workflow-heading"><div><span class="eyebrow">FIXED ROLE-BASED MODEL WORKFLOW</span><h3>How this brief was built</h3></div><span class="workflow-key">Model calls follow preset roles; some stages run in parallel. They do not plan tasks, operate tools, or take actions.</span></div>${workflowTrailMarkup(true)}<p class="workflow-responsibility">This brief supports your judgment. A person remains responsible for verifying important facts and deciding whether to take any consequential action.</p><div class="workflow-disclosures">${cards.map((card, index) => `<details class="workflow-agent"><summary><span class="workflow-index">0${index + 1}</span><strong>${card.name}</strong><span class="provenance-chip provenance-inference">${card.label}</span><span class="disclosure-caret" aria-hidden="true"></span></summary><div class="workflow-agent-body"><div class="workflow-field"><b>Input</b><div>${card.input}</div></div><div class="workflow-field"><b>Contribution</b><div>${card.body}</div></div><div class="workflow-field workflow-uncertainty"><b>Uncertainty and limits</b><p>${card.uncertainty}</p></div></div></details>`).join("")}</div></section>`;
+  return `<section class="agent-workflow"><div class="agent-workflow-heading"><div><span class="eyebrow">COORDINATED MODEL WORKFLOW</span><h3>How this brief was built</h3></div><span class="workflow-key">The researcher can request one additional search on a criterion. The coordinator runs independent stages in parallel.</span></div>${workflowTrailMarkup(true)}<p class="workflow-responsibility">This brief supports your judgment. A person remains responsible for verifying important facts and deciding whether to take any consequential action.</p><div class="workflow-disclosures">${cards.map((card, index) => `<details class="workflow-agent"><summary><span class="workflow-index">0${index + 1}</span><strong>${card.name}</strong><span class="provenance-chip provenance-inference">${card.label}</span><span class="disclosure-caret" aria-hidden="true"></span></summary><div class="workflow-agent-body"><div class="workflow-field"><b>Input</b><div>${card.input}</div></div><div class="workflow-field"><b>Contribution</b><div>${card.body}</div></div><div class="workflow-field workflow-uncertainty"><b>Uncertainty and limits</b><p>${card.uncertainty}</p></div></div></details>`).join("")}</div></section>`;
 }
 
 function sourceDomain(url: string) {
@@ -804,6 +921,7 @@ function displayResult(result: DebateResult, save = true) {
     });
   }
   showView("form");
+  $(".intro").classList.add("hidden");
   card.classList.add("hidden");
   results.classList.remove("hidden");
   if (result.sources?.length) {
@@ -829,6 +947,22 @@ function displayResult(result: DebateResult, save = true) {
     : '<div class="evidence-note"><span>ⓘ</span><p>No search sources were returned. Treat factual claims as unverified.</p></div>';
   results.innerHTML = `<button class="back-link" id="back-to-form">← New decision</button><div class="result-heading"><div class="eyebrow"><span class="pulse"></span> DEBATE COMPLETE</div><h2>Your decision, examined.</h2><p class="result-topic">${escapeHtml(result.topic)}</p></div><div class="evidence-note"><span>ⓘ</span><p><strong>Evidence-led, still an AI analysis.</strong> The advocates use the linked search results where relevant. Verify important claims and consider how well each source applies to your situation.</p></div>${sourcesHtml}<article class="verdict-card"><div class="verdict-head"><span class="verdict-icon">✦</span><div><span class="argument-label">THE JUDGE’S VIEW</span><h3>A considered recommendation</h3></div></div><div class="verdict-copy">${formatText(result.verdict, result.sources?.length ?? 0)}</div></article><div class="result-actions"><button class="secondary-button" id="copy-result">Copy summary</button><button class="secondary-button" id="download-brief">Download decision brief</button>${result.id ? '<button class="secondary-button" id="delete-decision">Delete decision</button><span id="delete-status" role="status"></span>' : ""}<button class="start-button compact" id="another-decision"><span class="button-copy">Try another decision</span><span class="button-arrow">→</span></button></div>`;
   results.querySelector(".evidence-note")?.insertAdjacentHTML("afterend", agentWorkflowMarkup(result));
+  const workflow = result.analysis?.workflow as {
+    research_focus?: string | null;
+    followup_criterion?: string | null;
+    stage_seconds?: Record<string, number>;
+  } | undefined;
+  if (workflow) {
+    const details = [
+      workflow.research_focus ? "Initial research focus: " + workflow.research_focus : "Initial research covered the supplied criteria.",
+      workflow.followup_criterion ? "Additional search: " + workflow.followup_criterion : "No additional search requested.",
+    ];
+    results.querySelector(".agent-workflow")?.insertAdjacentHTML("afterbegin",
+      `<div class="workflow-plan"><span class="argument-label">EXECUTION SUMMARY</span>${details.map((detail) => `<p>${escapeHtml(detail)}</p>`).join("")}</div>`);
+  }
+  const verdictCard = results.querySelector(".verdict-card");
+  const evidenceNote = results.querySelector(".evidence-note");
+  if (verdictCard && evidenceNote) evidenceNote.before(verdictCard);
   if (result.id) {
     const outcomeMarkup = `<section class="outcome-card"><div class="verdict-head"><span class="verdict-icon">↻</span><div><span class="argument-label">CLOSE THE LOOP</span><h3>What did you decide?</h3></div></div><p>Record your choice and whether the analysis helped. Your feedback improves your personal learning review.</p><label for="outcome-choice">Your choice</label><input id="outcome-choice" maxlength="100" value="${escapeHtml(result.outcome?.choice ?? "")}" placeholder="e.g. I accepted the offer"><label for="outcome-notes">What happened? <span>Optional</span></label><textarea id="outcome-notes" maxlength="2000" rows="2" placeholder="Add an update now, or come back after the decision plays out.">${escapeHtml(result.outcome?.notes ?? "")}</textarea><div class="outcome-ratings"><label for="outcome-usefulness">Did this analysis help?<select id="outcome-usefulness"><option value="">Skip for now</option><option value="yes" ${result.outcome?.usefulness === "yes" ? "selected" : ""}>Yes</option><option value="partly" ${result.outcome?.usefulness === "partly" ? "selected" : ""}>Partly</option><option value="no" ${result.outcome?.usefulness === "no" ? "selected" : ""}>No</option></select></label><label for="outcome-source-trust">Trust in the evidence<select id="outcome-source-trust"><option value="">Skip for now</option>${[1, 2, 3, 4, 5].map((value) => `<option value="${value}" ${result.outcome?.source_trust === value ? "selected" : ""}>${value} / 5</option>`).join("")}</select></label></div><div class="outcome-actions"><button class="secondary-button" id="save-outcome">Save outcome</button><span id="outcome-status" role="status">${result.outcome?.updated_at ? "Saved to this decision" : ""}</span></div></section>`;
     results.querySelector(".verdict-card")?.insertAdjacentHTML("afterend", outcomeMarkup);
@@ -921,7 +1055,7 @@ function displayResult(result: DebateResult, save = true) {
             const provenance = citedLinks
               ? `<p class="cell-sources">Cited sources: ${citedLinks}</p>`
               : `<p class="cell-sources cell-no-source">No source cited — reasoning or assumption.</p>`;
-            return `<td class="scorecard-matrix-cell" data-label="${escapeHtml(criterion)}"><span>${score === null ? "—" : `${score.toFixed(1)} / 5`}</span>${score === null ? '<small class="cell-missing">No estimate</small>' : ""}${item?.reasoning || citedLinks ? `<details><summary>Why</summary><div>${item?.reasoning ? formatText(item.reasoning, sourceCount) : ""}${provenance}</div></details>` : ""}</td>`;
+            return `<td class="scorecard-matrix-cell" data-fit="${score === null ? "missing" : score < 2 ? "low" : score < 4 ? "medium" : "high"}" data-label="${escapeHtml(criterion)}"><span>${score === null ? "—" : `${score.toFixed(1)} / 5`}</span>${score === null ? '<small class="cell-missing">No estimate</small>' : ""}${item?.reasoning || citedLinks ? `<details><summary>Why</summary><div>${item?.reasoning ? formatText(item.reasoning, sourceCount) : ""}${provenance}</div></details>` : ""}</td>`;
           }).join("")}<td class="scorecard-weighted-total" data-label="Weighted total" data-weighted-option="${optionIndex}"><strong>${total?.weighted_score == null ? "No estimate" : `${total.weighted_score.toFixed(2)} / 5`}</strong><small>${total?.scored_criteria ?? 0}/${total?.total_criteria ?? result.criteria.length} criteria</small></td></tr>`;
         }).join("")}</tbody></table></div></section>`
       : "";
@@ -1014,6 +1148,7 @@ function displayResult(result: DebateResult, save = true) {
   $("#back-to-form").addEventListener("click", () => {
     results.classList.add("hidden");
     card.classList.remove("hidden");
+    $(".intro").classList.remove("hidden");
   });
   $("#another-decision").addEventListener("click", resetForm);
   if (result.id) {
@@ -1729,19 +1864,23 @@ $("#start-debate").addEventListener("click", async () => {
     return;
   }
   card.classList.add("hidden");
+  $(".intro").classList.add("hidden");
   loading.classList.remove("hidden");
   results.classList.add("hidden");
   window.scrollTo({ top: 0, behavior: "smooth" });
   const attachedImage = decisionImageInput.files?.[0];
+  const stages = new Map<string, StageEvent["status"]>();
+  renderLiveStages(stages, Boolean(attachedImage));
+  $("#loading-step").textContent = "Connecting to the analysis service…";
   const controller = new AbortController();
   activeAnalysisController = controller;
   const slowTimer = window.setTimeout(() => {
     $("#loading-step").textContent =
-      "Still working — the five-role analysis can take a minute or two. You can keep waiting or cancel.";
+      "Still working — the coordinated analysis can take a minute or two. You can keep waiting or cancel.";
   }, 30000);
   try {
     const imageData = attachedImage ? await fileAsBase64(attachedImage) : null;
-    const response = await fetch("/api/debate", {
+    const response = await fetch("/api/debate?stream=true", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       signal: controller.signal,
@@ -1757,12 +1896,11 @@ $("#start-debate").addEventListener("click", async () => {
         image_name: attachedImage?.name ?? null,
       }),
     });
-    const data = await response.json();
-    if (!response.ok)
-      throw new Error(formatApiError(
-        data.detail,
-        "The debate could not be completed. Check that the local API server is running.",
-      ));
+    const data = await readWorkflowResponse(response, (event) => {
+      stages.set(event.stage, event.status);
+      renderLiveStages(stages, Boolean(attachedImage));
+      if (event.status === "running") $("#loading-step").textContent = stageLabels[event.stage] + " in progress.";
+    });
     displayResult({
       id: data.id,
       created_at: data.created_at,
@@ -1791,6 +1929,7 @@ $("#start-debate").addEventListener("click", async () => {
     });
   } catch (cause) {
     card.classList.remove("hidden");
+    $(".intro").classList.remove("hidden");
     const aborted = (cause as { name?: string } | null)?.name === "AbortError";
     if (!aborted) {
       error.textContent =
