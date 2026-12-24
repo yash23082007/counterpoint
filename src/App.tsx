@@ -1,20 +1,52 @@
 import { useState } from "react";
 import { useAuth } from "./hooks/useAuth";
 import { useCriteria } from "./hooks/useCriteria";
+import { useWorkflowStream } from "./hooks/useWorkflowStream";
 import { AuthView } from "./components/auth/AuthView";
 import { DecisionForm } from "./components/decision/DecisionForm";
+import { AnalysisProgressCard } from "./components/analysis/AnalysisProgressCard";
+import { ResultsBrief } from "./components/results/ResultsBrief";
 import type { DecisionSubmitData } from "./components/decision/DecisionForm";
+import type { Decision } from "./types";
 import "./styles/main.css";
+
+type AppView = "form" | "analyzing" | "results";
 
 export function App() {
   const { user, loading } = useAuth();
   const { criteria } = useCriteria(user);
-  const [analyzing, setAnalyzing] = useState(false);
+  const { stages, error, isStreaming, startStream, cancelStream } =
+    useWorkflowStream();
+  const [view, setView] = useState<AppView>("form");
+  const [currentResult, setCurrentResult] = useState<Decision | null>(null);
 
   const handleDecisionSubmit = async (data: DecisionSubmitData) => {
-    console.log("Decision submitted:", data);
-    setAnalyzing(true);
-    // Will wire up streaming next
+    setView("analyzing");
+    
+    try {
+      const analysisResult = await startStream(
+        "/api/debate?stream=true",
+        data
+      );
+
+      if (analysisResult) {
+        setCurrentResult(analysisResult);
+        setView("results");
+      }
+    } catch (err) {
+      console.error("Analysis failed:", err);
+      // Error is already in the stream state
+    }
+  };
+
+  const handleCancel = () => {
+    cancelStream();
+    setView("form");
+  };
+
+  const handleNewDecision = () => {
+    setView("form");
+    setCurrentResult(null);
   };
 
   if (loading) {
@@ -44,7 +76,11 @@ export function App() {
           <span>Counterpoint</span>
         </div>
         <div className="side-label">Workspace</div>
-        <button className="nav-item active">
+        <button
+          className="nav-item active"
+          onClick={handleNewDecision}
+          disabled={isStreaming}
+        >
           <span>✳</span> New decision
         </button>
         <div className="side-label criteria-label">
@@ -72,40 +108,71 @@ export function App() {
       <main className="main-content">
         <header className="topbar">
           <div className="breadcrumb">
-            Decisions <span>/</span> <b>New decision</b>
+            Decisions <span>/</span>{" "}
+            <b>
+              {view === "form"
+                ? "New decision"
+                : view === "analyzing"
+                ? "Analyzing..."
+                : "Results"}
+            </b>
           </div>
         </header>
-        <section className="intro">
-          <div className="eyebrow">
-            <span className="pulse"></span> EVIDENCE-LED DECISIONS
-          </div>
-          <h1>
-            Think it through.
-            <br />
-            <em>Then decide.</em>
-          </h1>
-          <p>
-            Put a real decision on trial. The team compares each path against your criteria
-            before a judge weighs the trade-offs.
-          </p>
-        </section>
-        
-        {!analyzing && (
-          <DecisionForm
-            user={user}
-            criteria={criteria}
-            onSubmit={handleDecisionSubmit}
-          />
+
+        {view === "form" && (
+          <>
+            <section className="intro">
+              <div className="eyebrow">
+                <span className="pulse"></span> EVIDENCE-LED DECISIONS
+              </div>
+              <h1>
+                Think it through.
+                <br />
+                <em>Then decide.</em>
+              </h1>
+              <p>
+                Put a real decision on trial. The team compares each path
+                against your criteria before a judge weighs the trade-offs.
+              </p>
+            </section>
+
+            <DecisionForm
+              user={user}
+              criteria={criteria}
+              onSubmit={handleDecisionSubmit}
+            />
+          </>
         )}
 
-        {analyzing && (
-          <div className="loading-card">
-            <div className="eyebrow">
-              <span className="pulse"></span> LIVE WORKFLOW
-            </div>
-            <h2>Testing the decision from every side.</h2>
-            <p>Connecting to the analysis service…</p>
-          </div>
+        {view === "analyzing" && (
+          <>
+            {error ? (
+              <div className="loading-card">
+                <div className="eyebrow">
+                  <span className="pulse"></span> ERROR
+                </div>
+                <h2>Analysis failed</h2>
+                <p className="form-error" role="alert">
+                  {error}
+                </p>
+                <button
+                  className="secondary-button"
+                  onClick={handleNewDecision}
+                >
+                  Try again
+                </button>
+              </div>
+            ) : (
+              <AnalysisProgressCard
+                stages={stages}
+                onCancel={handleCancel}
+              />
+            )}
+          </>
+        )}
+
+        {view === "results" && currentResult && (
+          <ResultsBrief decision={currentResult} />
         )}
       </main>
     </div>
