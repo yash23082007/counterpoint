@@ -8,11 +8,12 @@
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
   --ink: #1e3332;
-  --muted: #71827e;
+  --muted: #5a6e67;
   --line: #dce7e1;
   --paper: #fff;
   --green: #286356;
   --accent: #c97954;
+  --accent-strong: #9e4f2a;
   --mist: #e9f2ed;
   --deep: #183e3c;
   --serif: "Newsreader", Georgia, serif;
@@ -31,6 +32,7 @@
   --paper: #162425;
   --green: #40927e;
   --accent: #e08b63;
+  --accent-strong: #e08b63;
   --mist: #1d3330;
   --deep: #a8dfd1;
   --evidence-bg: #182928;
@@ -940,7 +942,7 @@ textarea#topic {
 
 .text-btn span {
   margin-left: 4px;
-  color: #9a988e;
+  color: var(--muted);
 }
 
 .loading-card, .results, .history-view {
@@ -1048,7 +1050,7 @@ textarea#topic {
 }
 
 .visual-attach > label span {
-  color: #96968b;
+  color: var(--muted);
   font-size: 9px;
   font-weight: 400;
 }
@@ -1124,7 +1126,7 @@ textarea#topic {
   border-top: 1px solid var(--line);
   display: flex;
   justify-content: space-between;
-  color: #aaa79d;
+  color: var(--muted);
   font: 9px var(--mono);
   letter-spacing: 0.55px;
 }
@@ -1288,7 +1290,7 @@ textarea#topic {
 
 .option-comparison b {
   text-align: center;
-  color: #aaa69b;
+  color: var(--muted);
   font: 9px var(--mono);
 }
 
@@ -1437,7 +1439,7 @@ textarea#topic {
 }
 
 .mind-changer-note .note-mark {
-  color: #788a70;
+  color: var(--green);
 }
 
 .mind-changer-note p {
@@ -1462,7 +1464,7 @@ textarea#topic {
 }
 
 .image-analysis-note .note-mark {
-  color: #788a70;
+  color: var(--green);
 }
 
 .image-analysis-note .verdict-copy {
@@ -1475,7 +1477,7 @@ textarea#topic {
 .image-analysis-note small {
   display: block;
   margin-top: 7px;
-  color: #96968b;
+  color: var(--muted);
   font-size: 9px;
 }
 
@@ -1488,7 +1490,7 @@ textarea#topic {
   border: 1px solid #e9e9e0;
   border-radius: 5px;
   margin-bottom: 15px;
-  color: #7a7b6e;
+  color: var(--muted);
 }
 
 .evidence-note > span {
@@ -1552,7 +1554,7 @@ textarea#topic {
 .argument-label {
   font: 9px var(--mono);
   letter-spacing: 0.9px;
-  color: #858378;
+  color: var(--muted);
 }
 
 .argument-head h3, .verdict-head h3 {
@@ -1736,11 +1738,11 @@ textarea#topic {
 
 .secondary-button, .clear-history {
   height: 40px;
-  background: #fff;
+  background: var(--paper);
   border: 1px solid var(--line);
   border-radius: 5px;
   padding: 0 13px;
-  color: #68665d;
+  color: var(--muted);
   font-size: 10px;
 }
 
@@ -1830,7 +1832,7 @@ textarea#topic {
 
 .history-item small {
   font-size: 10px;
-  color: #8d8a80;
+  color: var(--muted);
   margin-top: 4px;
 }
 
@@ -1842,14 +1844,14 @@ textarea#topic {
 .empty-history {
   text-align: center;
   padding: 60px 20px;
-  background: #fff;
+  background: var(--paper);
   border: 1px solid var(--line);
   border-radius: 7px;
 }
 
 .empty-history > span {
   font-size: 25px;
-  color: #9aa091;
+  color: var(--muted);
 }
 
 .empty-history h3 {
@@ -1900,7 +1902,7 @@ dialog {
   border: 0;
   background: transparent;
   font-size: 22px;
-  color: #8e8c82;
+  color: var(--muted);
 }
 
 .dialog-card h2 {
@@ -1931,12 +1933,12 @@ dialog {
 }
 
 .cancel-button {
-  background: #fff;
+  background: var(--paper);
   border: 1px solid var(--line);
   border-radius: 5px;
   padding: 0 13px;
   font-size: 10px;
-  color: #777;
+  color: var(--muted);
 }
 
 .help-card {
@@ -2067,7 +2069,7 @@ dialog {
 
 .source-number {
   font: 10px var(--mono);
-  color: #788b74;
+  color: var(--green);
   padding-top: 1px;
 }
 
@@ -2086,7 +2088,7 @@ dialog {
 
 .source-item small {
   font-size: 9px;
-  color: #9a988e;
+  color: var(--muted);
   margin-top: 4px;
   max-width: 250px;
 }
@@ -2722,7 +2724,7 @@ dialog {
 
 .scorecard-title { display: flex; justify-content: space-between; gap: 12px; color: #47564c; font-size: 10px; }
 
-.scorecard-title span { color: #71827e; font: 10px var(--mono); }
+.scorecard-title span { color: var(--muted); font: 10px var(--mono); }
 
 .score-track { height: 5px; margin-top: 6px; overflow: hidden; border-radius: 5px; background: #e9eee8; }
 
@@ -2740,7 +2742,7 @@ dialog {
 
 .agent-note > div > div { margin-top: 6px; color: #687069; font-size: 10px; line-height: 1.6; }
 
-.scenario-panel > p { margin: 8px 0 14px; color: #78827a; font-size: 10px; line-height: 1.55; }
+.scenario-panel > p { margin: 8px 0 14px; color: var(--muted); font-size: 10px; line-height: 1.55; }
 
 .scenario-controls { display: grid; gap: 9px; margin-bottom: 13px; }
 
@@ -2748,17 +2750,17 @@ dialog {
 
 .scenario-control input { width: 100%; accent-color: #54806c; }
 
-.scenario-control > span:last-child { text-align: right; color: #78827a; font: 9px var(--mono); }
+.scenario-control > span:last-child { text-align: right; color: var(--muted); font: 9px var(--mono); }
 
 .scenario-assumption-label { display: block; margin: 9px 0 5px; color: #59655c; font-size: 10px; font-weight: 600; }
 
 .scenario-assumption-label span { margin-left: 4px; color: #8c948c; font-weight: 400; }
 
-.scenario-assumption { width: 100%; margin-bottom: 11px; padding: 8px 9px; border: 1px solid #dce7e1; border-radius: 5px; background: #fff; color: var(--ink); font: 10px "DM Sans", sans-serif; }
+.scenario-assumption { width: 100%; margin-bottom: 11px; padding: 8px 9px; border: 1px solid var(--line); border-radius: 5px; background: var(--paper); color: var(--ink); font: 10px "DM Sans", sans-serif; }
 
 #run-scenario { display: inline-block; }
 
-#scenario-status { margin-left: 10px; color: #71827e; font-size: 10px; }
+#scenario-status { margin-left: 10px; color: var(--muted); font-size: 10px; }
 
 .scenario-result { margin-top: 13px; padding-top: 12px; border-top: 1px solid #e7ebe4; }
 
@@ -2823,7 +2825,7 @@ dialog {
 
 .agent-workflow-heading h3 { margin:4px 0 0; font:500 21px var(--serif); }
 
-.workflow-key, .provenance-explainer { color:#788178; font-size:9px; line-height:1.5; }
+.workflow-key, .provenance-explainer { color:var(--muted); font-size:9px; line-height:1.5; }
 
 .workflow-disclosures { display:grid; gap:6px; }
 
@@ -3061,7 +3063,7 @@ dialog {
 .frame-suggest {
   display: inline-block;
   margin-top: 8px;
-  color: var(--accent, #3d6b4f);
+  color: var(--accent-strong, #9e4f2a);
   font-size: 11px;
 }
 
