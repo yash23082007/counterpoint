@@ -75,8 +75,9 @@ Measured locally on **Windows (OS build 10.0.26300), PowerShell 5.1, Node.js 24.
 | JavaScript bundle, before compression | 77.60 KB |
 | CSS bundle, before compression | 53.95 KB |
 | Generated `dist/` output | 154,287 bytes across 3 files |
-| Backend unittest suite | 8 tests discovered; ~4.8 s wall time |
-| `python -m unittest discover -s backend -p "test_*.py" -v` wall time | 4.75 s |
+| `python backend/evaluate_quality.py` | Labeled quality evaluation (citation fidelity, scorecard schema, groundedness) |
+| Backend unittest suite | 18 tests discovered; ~3.3 s wall time |
+| `python -m unittest discover -s backend -p "test_*.py" -v` wall time | 3.27 s |
 | SQLite connection timeout | 10 s |
 | Provider request timeout | 90 s |
 

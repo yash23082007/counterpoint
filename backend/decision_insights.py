@@ -2,6 +2,7 @@
 from collections import Counter
 import math
 import re
+from datetime import datetime, timezone
 
 STOP_WORDS = frozenset("a an the to of and or in on for is it i my should do be with at a if".split())
 
@@ -41,3 +42,35 @@ def summarize_outcomes(outcomes: list[dict]) -> dict:
     return {"recorded": sum(bool(item.get("choice")) for item in outcomes),
             "rated": rated, "helpful": ratings["yes"],
             "partly": ratings["partly"], "unhelpful": ratings["no"]}
+
+
+def semantic_rank(query: list[float], documents: list[dict], limit: int = 5) -> list[dict]:
+    """Rank embedding vectors by cosine similarity, including non-overlapping text."""
+    def cosine(left, right):
+        if len(left) != len(right):
+            return 0.0
+        denominator = math.sqrt(sum(x*x for x in left) * sum(x*x for x in right))
+        return sum(x*y for x, y in zip(left, right)) / denominator if denominator else 0.0
+
+    ranked = [{"id": item["id"], "topic": item["topic"],
+               "similarity": round(cosine(query, item["vector"]), 3)} for item in documents]
+    return sorted(ranked, key=lambda item: item["similarity"], reverse=True)[:limit]
+
+
+def monthly_activity(records: list[dict], now: int) -> list[dict]:
+    """Six UTC calendar months of decision creation and latest outcome updates."""
+    today = datetime.fromtimestamp(now, timezone.utc)
+    current = today.year * 12 + today.month - 1
+    months = {}
+    for index in range(current - 5, current + 1):
+        year, month = divmod(index, 12)
+        label = f"{year:04d}-{month + 1:02d}"
+        months[label] = {"month": label, "decisions": 0, "outcomes": 0}
+    for record in records:
+        for stamp, field in ((record.get("created_at"), "decisions"),
+                             (record.get("outcome_updated_at"), "outcomes")):
+            if isinstance(stamp, int) and stamp > 0:
+                label = datetime.fromtimestamp(stamp, timezone.utc).strftime("%Y-%m")
+                if label in months:
+                    months[label][field] += 1
+    return list(months.values())

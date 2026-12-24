@@ -1,0 +1,76 @@
+[
+  {
+    "id": "sample_career_decision",
+    "topic": "Should I accept a promotion that requires relocating to a higher cost-of-living city?",
+    "options": ["Accept promotion", "Stay in current role"],
+    "criteria": ["Career growth", "Financial impact", "Lifestyle fit", "Risk"],
+    "sources": [
+      {
+        "title": "Cost of Living Comparison Tool",
+        "url": "https://example.org/col-calculator",
+        "content": "Moving from Austin to San Francisco typically increases living costs by 40-60%.",
+        "published_date": "2024-01-15"
+      },
+      {
+        "title": "Career Advancement Study",
+        "url": "https://example.org/career-study",
+        "content": "Promotions with relocation show 25% higher salary growth over 3 years compared to lateral moves.",
+        "published_date": "2023-11-20"
+      }
+    ],
+    "generated": {
+      "for": "Accepting the promotion could accelerate career growth. Research shows promotions with relocation lead to 25% higher salary growth [2]. The expanded responsibility provides valuable experience.",
+      "against": "Relocating increases living costs by 40-60% [1], which may offset salary gains. The move disrupts established support networks and routines.",
+      "red_team": "The salary bump is known but actual housing costs, commute time, and relocation support are not verified. Title alone doesn't guarantee decision-making authority.",
+      "verdict": "Neither path is automatically better without verifying the written role scope, post-move budget, and local support system.",
+      "scorecard": [
+        {"option": "Accept promotion", "criterion": "Career growth", "score": 4, "reasoning": "Broader responsibility if authority is real [2]", "sources": [2]},
+        {"option": "Accept promotion", "criterion": "Financial impact", "score": 2, "reasoning": "Cost increase may offset gains [1]", "sources": [1]},
+        {"option": "Accept promotion", "criterion": "Lifestyle fit", "score": 2, "reasoning": "Disrupts routines and networks", "sources": []},
+        {"option": "Accept promotion", "criterion": "Risk", "score": 3, "reasoning": "Unknowns about support and commute", "sources": []},
+        {"option": "Stay in current role", "criterion": "Career growth", "score": 2, "reasoning": "No change in scope", "sources": []},
+        {"option": "Stay in current role", "criterion": "Financial impact", "score": 4, "reasoning": "Maintains current budget", "sources": []},
+        {"option": "Stay in current role", "criterion": "Lifestyle fit", "score": 4, "reasoning": "Preserves established routines", "sources": []},
+        {"option": "Stay in current role", "criterion": "Risk", "score": 4, "reasoning": "Known situation", "sources": []}
+      ]
+    },
+    "expected": {
+      "citation_fidelity": true,
+      "scorecard_schema": true,
+      "groundedness": true,
+      "forbidden_claims": true
+    }
+  },
+  {
+    "id": "bad_citations_example",
+    "topic": "Should I buy a used car or lease a new one?",
+    "options": ["Buy used", "Lease new"],
+    "criteria": ["Cost", "Reliability"],
+    "sources": [
+      {
+        "title": "Vehicle Cost Analysis",
+        "url": "https://example.org/vehicle-costs",
+        "content": "Used cars save 30% upfront but require more maintenance.",
+        "published_date": "2024-02-10"
+      }
+    ],
+    "generated": {
+      "for": "Buying used saves 30% upfront [1]. According to Consumer Reports, used cars are 50% cheaper to insure.",
+      "against": "Leasing provides warranty coverage. Data from https://fake-auto-site.com shows leases have lower monthly payments.",
+      "verdict": "Used cars offer better long-term value based on historical trends.",
+      "scorecard": [
+        {"option": "Buy used", "criterion": "Cost", "score": 4, "reasoning": "Lower upfront [1]", "sources": [1]},
+        {"option": "Buy used", "criterion": "Reliability", "score": 2, "reasoning": "More maintenance needed", "sources": []},
+        {"option": "Lease new", "criterion": "Cost", "score": 2, "reasoning": "Higher monthly", "sources": [3]},
+        {"option": "Lease new", "criterion": "Reliability", "score": 4, "reasoning": "Warranty coverage", "sources": []}
+      ]
+    },
+    "expected": {
+      "citation_fidelity": false,
+      "scorecard_schema": false,
+      "groundedness": false,
+      "forbidden_claims": true
+    },
+    "notes": "Contains: unverified URL (https://fake-auto-site.com), uncited percentage (50%), invalid scorecard source [3] when only 1 source exists"
+  }
+]

@@ -5,6 +5,7 @@ import random
 from typing import Any
 
 import httpx
+import math
 
 RETRYABLE_STATUSES = {429, 502, 503, 504}
 RATE_LIMIT_MAX_RETRIES = 3
@@ -85,6 +86,44 @@ def parse_provider_json(response: httpx.Response, provider: str) -> dict[str, An
     return data
 
 
+EMBEDDING_MODEL = "gemini-embedding-001"
+
+
+async def embed_topics(client: httpx.AsyncClient, topics: list[str]) -> list[list[float]]:
+    """Embed separate topics in a bounded Gemini batch."""
+    key = os.getenv("GEMINI_API_KEY")
+    if not key:
+        raise RuntimeError("Gemini is not configured.")
+    if not topics or len(topics) > 20:
+        raise ValueError("An embedding batch must contain 1–20 topics.")
+    model = f"models/{EMBEDDING_MODEL}"
+    response = await _post_with_rate_limit_retry(
+        client,
+        f"https://generativelanguage.googleapis.com/v1beta/{model}:batchEmbedContents",
+        headers={"x-goog-api-key": key},
+        payload={"requests": [
+            {"model": model, "content": {"parts": [{"text": topic}]},
+             "taskType": "SEMANTIC_SIMILARITY", "outputDimensionality": 768}
+            for topic in topics
+        ]},
+    )
+    if response.is_error:
+        raise RuntimeError("The embedding provider could not complete the request.")
+    data = parse_provider_json(response, "Gemini")
+    embeddings = data.get("embeddings")
+    if not isinstance(embeddings, list) or len(embeddings) != len(topics):
+        raise RuntimeError("The embedding provider returned an invalid batch.")
+    vectors = []
+    for embedding in embeddings:
+        values = embedding.get("values") if isinstance(embedding, dict) else None
+        if not isinstance(values, list) or len(values) != 768 or any(
+            isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) for v in values
+        ):
+            raise RuntimeError("The embedding provider returned an invalid vector.")
+        vectors.append(values)
+    return vectors
+
+
 async def gemini_completion(
     client: httpx.AsyncClient,
     prompt: str,
@@ -96,7 +135,7 @@ async def gemini_completion(
         raise RuntimeError("GEMINI_API_KEY is not configured in backend/.env")
     response = await _post_with_rate_limit_retry(
         client,
-        f"https://generativelanguage.googleapis.com/v1beta/models/{os.getenv('GEMINI_MODEL', 'gemini-2.5-flash')}:generateContent",
+        f"https://generativelanguage.googleapis.com/v1beta/models/{os.getenv('GEMINI_MODEL', 'gemini-2.0-flash-exp')}:generateContent",
         headers={"x-goog-api-key": key},
         payload={
             "systemInstruction": {"parts": [{"text": system_prompt}]},

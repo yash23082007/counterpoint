@@ -52,6 +52,8 @@ type DebateResult = {
   sources?: { title: string; url: string; content: string; published_date?: string | null }[];
 };
 
+type TargetedReview = { role: "critic" | "judge"; focus: string; content: string; created_at: number };
+
 const app = document.querySelector<HTMLDivElement>("#app")!;
 const starterCriteria = [
   "Financial impact",
@@ -121,6 +123,11 @@ app.innerHTML = `
         <label class="field-label" for="topic">Describe the decision you’re facing</label>
         <textarea id="topic" rows="3" maxlength="1200" placeholder="e.g. Should I leave my stable job to join an early-stage startup?"></textarea>
         <div id="related-decisions" class="related-decisions hidden" aria-live="polite"></div>
+        <div id="semantic-search" class="semantic-search hidden">
+          <button type="button" class="text-btn" id="find-semantic">Find similar decisions by meaning →</button>
+          <small>Sends this topic and up to 50 saved decision topics to Gemini for comparison.</small>
+          <div id="semantic-results" aria-live="polite"></div>
+        </div>
         <div class="input-meta"><span>Be as specific as you like. Your topic is sent to the AI and search providers to generate this analysis.</span><span id="char-count">0 / 1200</span></div>
         <div class="decision-setup">
           <div class="setup-heading"><span class="setup-index">A</span><div><strong>Name the paths you’re weighing</strong><small>Optional. Add 2–5 options, one per line. If left blank, the analysis compares proceeding with the proposed choice against not proceeding.</small></div></div>
@@ -211,6 +218,8 @@ topicInput.addEventListener("input", () => {
   const panel = $("#related-decisions");
   panel.classList.add("hidden");
   const topic = topicInput.value.trim();
+  $("#semantic-search").classList.toggle("hidden", topic.length < 12);
+  $("#semantic-results").replaceChildren();
   if (topic.length < 12 || activeUserId === null) return;
   relatedTimer = window.setTimeout(async () => {
     try {
@@ -227,6 +236,32 @@ topicInput.addEventListener("input", () => {
       // Related decisions are optional and should never block the form.
     }
   }, 600);
+});
+
+$("#find-semantic").addEventListener("click", async () => {
+  const button = $("#find-semantic") as HTMLButtonElement;
+  const panel = $("#semantic-results");
+  const topic = topicInput.value.trim();
+  const version = relatedVersion;
+  if (topic.length < 12) return;
+  button.disabled = true;
+  panel.textContent = "Comparing saved topics…";
+  try {
+    const data = await apiRequest<{ matches: { id: number; topic: string; similarity: number }[]; searched: number }>(
+      "/api/insights/semantic", { method: "POST", body: JSON.stringify({ topic }) },
+    );
+    if (version !== relatedVersion) return;
+    panel.innerHTML = data.matches.length
+      ? `<div class="related-decisions"><span class="argument-label">SEMANTIC MATCHES · ${data.searched} TOPICS</span>${data.matches.map((item) =>
+          `<button type="button" data-semantic="${item.id}">${escapeHtml(item.topic)} <span>→</span></button>`).join("")}</div>`
+      : "No saved decisions to compare yet.";
+    panel.querySelectorAll<HTMLButtonElement>("[data-semantic]").forEach((match) =>
+      match.addEventListener("click", () => void openSavedDecision(Number(match.dataset.semantic), panel)));
+  } catch (error) {
+    if (version === relatedVersion) panel.textContent = error instanceof Error ? error.message : "Semantic search failed.";
+  } finally {
+    button.disabled = false;
+  }
 });
 
 function renderCriteria() {
@@ -727,6 +762,45 @@ function renderLiveStages(stages: Map<string, StageEvent["status"]>, includeImag
   }).join("");
 }
 
+function reviewEntry(review: TargetedReview, sourceCount: number) {
+  return `<article class="scenario-result"><span class="argument-label">${review.role === "critic" ? "CRITICAL REVIEW" : "JUDGE REVIEW"} · ${formatDay(review.created_at)}</span>
+    ${review.focus ? `<p class="review-focus">Focus: ${escapeHtml(review.focus)}</p>` : ""}${formatText(review.content, sourceCount)}</article>`;
+}
+
+function attachTargetedReviews(result: DebateResult) {
+  if (!result.id) return;
+  const saved = (result.analysis?.reviews as TargetedReview[] | undefined) ?? [];
+  const anchor = results.querySelector(".decision-panels") ?? results.querySelector(".verdict-card");
+  anchor?.insertAdjacentHTML("afterend", `<section class="scenario-panel targeted-review">
+    <span class="argument-label">FOCUSED REVIEW</span><h3>Revisit one part of the brief</h3>
+    <p>Ask the critic or judge to review the saved evidence. The original recommendation stays unchanged.</p>
+    <label for="review-role">Reviewer</label><select id="review-role"><option value="critic">Critic</option><option value="judge">Judge</option></select>
+    <label for="review-focus">What should they examine?</label><textarea id="review-focus" maxlength="1000" rows="2" placeholder="e.g. Check the assumption about monthly costs"></textarea>
+    <button class="secondary-button" id="run-review">Request review</button><span id="review-status" role="status"></span>
+    <div id="review-history">${saved.map((review) => reviewEntry(review, result.sources?.length ?? 0)).join("")}</div></section>`);
+  $("#run-review").addEventListener("click", async () => {
+    const button = $("#run-review") as HTMLButtonElement;
+    const status = $("#review-status");
+    const role = ($("#review-role") as HTMLSelectElement).value;
+    const focus = ($("#review-focus") as HTMLTextAreaElement).value.trim();
+    button.disabled = true;
+    status.textContent = "Reviewing the saved brief…";
+    try {
+      const data = await apiRequest<{ review: TargetedReview }>(`/api/decisions/${result.id}/review`, {
+        method: "POST", body: JSON.stringify({ role, focus }),
+      });
+      $("#review-history").insertAdjacentHTML("afterbegin", reviewEntry(data.review, result.sources?.length ?? 0));
+      result.analysis = { ...result.analysis, reviews: [...saved, data.review].slice(-8) };
+      saved.push(data.review);
+      status.textContent = "Review saved.";
+    } catch (error) {
+      status.textContent = error instanceof Error ? error.message : "Review could not be completed.";
+    } finally {
+      button.disabled = false;
+    }
+  });
+}
+
 function agentWorkflowMarkup(result: DebateResult) {
   const sources = result.sources?.length ?? 0;
   const userInputs = [
@@ -1133,12 +1207,14 @@ function displayResult(result: DebateResult, save = true) {
     results.querySelector(".verdict-card");
   lifecycleAnchor?.insertAdjacentHTML("afterend", lifecycleMarkup(result));
   bindLifecycle(result);
+  attachTargetedReviews(result);
   const backLink = results.querySelector(".back-link");
   if (backLink) {
     const sections = [
       results.querySelector(".result-heading"),
       results.querySelector(".verdict-card"),
       results.querySelector(".decision-panels"),
+      results.querySelector(".targeted-review"),
       results.querySelector(".observatory-map"),
       results.querySelector(".sources-card"),
       results.querySelector(".agent-workflow"),
