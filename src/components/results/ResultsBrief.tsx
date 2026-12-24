@@ -1,11 +1,17 @@
+import { useState } from "react";
 import type { Decision } from "../../types";
 import { FormattedText } from "../../lib/formatText";
+import { ScorecardMatrix } from "./ScorecardMatrix";
+import { RevisitDatePicker } from "../lifecycle/RevisitDatePicker";
+import { OutcomeCapture } from "../lifecycle/OutcomeCapture";
 
 interface ResultsBriefProps {
   decision: Decision;
 }
 
-export function ResultsBrief({ decision }: ResultsBriefProps) {
+export function ResultsBrief({ decision: initialDecision }: ResultsBriefProps) {
+  const [decision, setDecision] = useState(initialDecision);
+
   return (
     <section className="results" id="results">
       <div className="result-heading">
@@ -118,6 +124,16 @@ export function ResultsBrief({ decision }: ResultsBriefProps) {
         </div>
       )}
 
+      {decision.scorecard && decision.scorecard.length > 0 && (
+        <ScorecardMatrix
+          scorecard={decision.scorecard}
+          options={decision.comparison_options ?? decision.options ?? []}
+          criteria={decision.criteria}
+          weightedTotals={decision.weighted_totals}
+          sourceCount={decision.sources?.length ?? 0}
+        />
+      )}
+
       <div className="verdict-card">
         <div className="verdict-head">
           <div className="verdict-icon">⚖</div>
@@ -134,6 +150,20 @@ export function ResultsBrief({ decision }: ResultsBriefProps) {
           sourceCount={decision.sources?.length ?? 0}
           className="verdict-copy"
         />
+        {decision.change_triggers && decision.change_triggers.length > 0 && (
+          <div style={{ marginTop: "16px" }}>
+            <h4 style={{ fontSize: "12px", fontWeight: 600 }}>
+              What would change this view:
+            </h4>
+            <ul style={{ marginTop: "8px", paddingLeft: "20px" }}>
+              {decision.change_triggers.map((trigger, idx) => (
+                <li key={idx} style={{ fontSize: "12px", marginBottom: "4px" }}>
+                  {trigger}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
       </div>
 
       {decision.sources && decision.sources.length > 0 && (
@@ -160,6 +190,30 @@ export function ResultsBrief({ decision }: ResultsBriefProps) {
                 </li>
               ))}
             </ol>
+          </div>
+        </div>
+      )}
+
+      {decision.id && (
+        <div className="lifecycle-card">
+          <span className="argument-label">DECISION LIFECYCLE</span>
+          
+          <RevisitDatePicker
+            decisionId={decision.id}
+            initialDate={decision.revisit_at}
+            onUpdate={(date) => {
+              setDecision({ ...decision, revisit_at: date });
+            }}
+          />
+
+          <div style={{ marginTop: "24px" }}>
+            <OutcomeCapture
+              decisionId={decision.id}
+              initialOutcome={decision.outcome}
+              onUpdate={(outcome) => {
+                setDecision({ ...decision, outcome });
+              }}
+            />
           </div>
         </div>
       )}
