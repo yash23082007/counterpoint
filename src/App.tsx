@@ -1,9 +1,21 @@
+import { useState } from "react";
 import { useAuth } from "./hooks/useAuth";
+import { useCriteria } from "./hooks/useCriteria";
 import { AuthView } from "./components/auth/AuthView";
+import { DecisionForm } from "./components/decision/DecisionForm";
+import type { DecisionSubmitData } from "./components/decision/DecisionForm";
 import "./styles/main.css";
 
 export function App() {
   const { user, loading } = useAuth();
+  const { criteria } = useCriteria(user);
+  const [analyzing, setAnalyzing] = useState(false);
+
+  const handleDecisionSubmit = async (data: DecisionSubmitData) => {
+    console.log("Decision submitted:", data);
+    setAnalyzing(true);
+    // Will wire up streaming next
+  };
 
   if (loading) {
     return (
@@ -32,7 +44,27 @@ export function App() {
           <span>Counterpoint</span>
         </div>
         <div className="side-label">Workspace</div>
-        {/* Sidebar navigation will be added next */}
+        <button className="nav-item active">
+          <span>✳</span> New decision
+        </button>
+        <div className="side-label criteria-label">
+          Your criteria
+          <button className="tiny-button" aria-label="Edit criteria">
+            Edit
+          </button>
+        </div>
+        <div className="criteria-list">
+          {criteria.length === 0 ? (
+            <p className="empty-criteria">No criteria yet</p>
+          ) : (
+            criteria.map((crit, index) => (
+              <div key={crit} className="criterion">
+                <span className={`dot dot-${index % 4}`}></span>
+                <span>{crit}</span>
+              </div>
+            ))
+          )}
+        </div>
         <div className="sidebar-footer">
           <span className="user-email">{user.email}</span>
         </div>
@@ -57,7 +89,24 @@ export function App() {
             before a judge weighs the trade-offs.
           </p>
         </section>
-        {/* Decision form and other views will be added next */}
+        
+        {!analyzing && (
+          <DecisionForm
+            user={user}
+            criteria={criteria}
+            onSubmit={handleDecisionSubmit}
+          />
+        )}
+
+        {analyzing && (
+          <div className="loading-card">
+            <div className="eyebrow">
+              <span className="pulse"></span> LIVE WORKFLOW
+            </div>
+            <h2>Testing the decision from every side.</h2>
+            <p>Connecting to the analysis service…</p>
+          </div>
+        )}
       </main>
     </div>
   );
