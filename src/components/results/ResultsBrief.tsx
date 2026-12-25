@@ -4,6 +4,7 @@ import { FormattedText } from "../../lib/formatText";
 import { ScorecardMatrix } from "./ScorecardMatrix";
 import { RevisitDatePicker } from "../lifecycle/RevisitDatePicker";
 import { OutcomeCapture } from "../lifecycle/OutcomeCapture";
+import { AgentLoopPanel } from "./AgentLoopPanel";
 
 interface ResultsBriefProps {
   decision: Decision;
@@ -193,6 +194,8 @@ export function ResultsBrief({ decision: initialDecision }: ResultsBriefProps) {
           </div>
         </div>
       )}
+
+      {decision.id && <AgentLoopPanel decisionId={decision.id} />}
 
       {decision.id && (
         <div className="lifecycle-card">

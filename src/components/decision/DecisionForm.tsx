@@ -6,6 +6,7 @@ import { TopicInput } from "./TopicInput";
 import { OptionsInput } from "./OptionsInput";
 import { CriteriaWeightSelector } from "./CriteriaWeightSelector";
 import { VisualAttachment } from "./VisualAttachment";
+import { DocumentAttachment } from "./DocumentAttachment";
 import { QuotaDisplay } from "./QuotaDisplay";
 
 interface DecisionFormProps {
@@ -205,6 +206,13 @@ export function DecisionForm({ user, criteria, onSubmit }: DecisionFormProps) {
               onChange={handleContextChange}
             />
             <VisualAttachment onFileSelect={setImageData} />
+            <DocumentAttachment
+              onExtractedText={(text, filename) => {
+                const header = `[Document: ${filename}]\n`;
+                const next = (draft.context ? `${draft.context.trim()}\n\n` : "") + header + text;
+                saveDraft({ context: next.slice(0, 12000) });
+              }}
+            />
             <p className="setup-note">
               Your answer helps the judge surface the assumptions that matter
               most.

@@ -16,8 +16,7 @@ from typing import Literal
 
 import httpx
 from dotenv import load_dotenv
-from fastapi import FastAPI, HTTPException
-from fastapi import Request, Response
+from fastapi import FastAPI, File, HTTPException, Request, Response, UploadFile
 from pydantic import BaseModel, Field
 
 from providers import (
@@ -33,6 +32,8 @@ from workflow_events import emit, stream_workflow
 from decision_insights import monthly_activity, semantic_rank, similar_decisions, summarize_outcomes
 from provenance import validate_citations, validate_scorecard_sources
 from traces import new_trace_id, start_trace, record_stage, finish_trace
+from documents import DocumentValidationError, parse_document
+from agent_loop import list_registered_tools, run_agent_review_loop
 
 load_dotenv(os.path.join(os.path.dirname(__file__), ".env"), encoding="utf-8-sig")
 
@@ -1394,3 +1395,42 @@ async def run_debate(req: DebateRequest, request: Request):
             status_code=502,
             detail="An AI provider could not complete this analysis. Please try again.",
         ) from None
+
+
+class AgentReviewRequest(BaseModel):
+    decision_id: int
+    max_iterations: int = Field(default=4, ge=1, le=5)
+    tool_plan: list[str] | None = Field(default=None, max_length=5)
+
+
+@app.post("/api/documents/parse")
+async def parse_uploaded_document(request: Request, file: UploadFile = File(...)):
+    require_user(request)
+    raw = await file.read()
+    try:
+        return parse_document(file.filename or "document.txt", raw, file.content_type)
+    except DocumentValidationError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
+
+
+@app.get("/api/agent/tools")
+async def get_agent_tools():
+    return {"tools": list_registered_tools()}
+
+
+@app.post("/api/agent/review")
+async def run_agent_review(payload: AgentReviewRequest, request: Request):
+    user = require_user(request)
+    with connect_db() as db:
+        row = db.execute(
+            "SELECT * FROM decisions WHERE id = ? AND user_id = ?",
+            (payload.decision_id, user["id"]),
+        ).fetchone()
+    if not row:
+        raise HTTPException(status_code=404, detail="Decision not found.")
+    decision = serialize_decision(row)
+    return run_agent_review_loop(
+        decision,
+        max_iterations=payload.max_iterations,
+        tool_plan=payload.tool_plan,
+    )

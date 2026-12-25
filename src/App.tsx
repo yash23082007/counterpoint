@@ -1,8 +1,14 @@
 import { useState } from "react";
+import { Menu } from "lucide-react";
 import { useAuth } from "./hooks/useAuth";
 import { useCriteria } from "./hooks/useCriteria";
 import { useWorkflowStream } from "./hooks/useWorkflowStream";
 import { AuthView } from "./components/auth/AuthView";
+import { Sidebar } from "./components/layout/Sidebar";
+import type { NavSection } from "./components/layout/Sidebar";
+import { MobileNav } from "./components/layout/MobileNav";
+import { WorkspaceOverview } from "./components/layout/WorkspaceOverview";
+import { HistoryView } from "./components/history/HistoryView";
 import { DecisionForm } from "./components/decision/DecisionForm";
 import { AnalysisProgressCard } from "./components/analysis/AnalysisProgressCard";
 import { ResultsBrief } from "./components/results/ResultsBrief";
@@ -10,19 +16,35 @@ import type { DecisionSubmitData } from "./components/decision/DecisionForm";
 import type { Decision } from "./types";
 import "./styles/main.css";
 
-type AppView = "form" | "analyzing" | "results";
+type AppView = "overview" | "form" | "history" | "analyzing" | "results";
 
 export function App() {
-  const { user, loading } = useAuth();
+  const { user, loading, logout } = useAuth();
   const { criteria } = useCriteria(user);
   const { stages, error, isStreaming, startStream, cancelStream } =
     useWorkflowStream();
-  const [view, setView] = useState<AppView>("form");
+  const [view, setView] = useState<AppView>("overview");
   const [currentResult, setCurrentResult] = useState<Decision | null>(null);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+
+  const activeSection: NavSection =
+    view === "overview"
+      ? "overview"
+      : view === "history"
+        ? "history"
+        : "form";
+
+  const handleNavigate = (section: NavSection) => {
+    setDrawerOpen(false);
+    if (section === "form") {
+      setCurrentResult(null);
+    }
+    setView(section);
+  };
 
   const handleDecisionSubmit = async (data: DecisionSubmitData) => {
     setView("analyzing");
-    
+
     try {
       const analysisResult = await startStream(
         "/api/debate?stream=true",
@@ -35,7 +57,6 @@ export function App() {
       }
     } catch (err) {
       console.error("Analysis failed:", err);
-      // Error is already in the stream state
     }
   };
 
@@ -45,8 +66,13 @@ export function App() {
   };
 
   const handleNewDecision = () => {
-    setView("form");
     setCurrentResult(null);
+    setView("form");
+  };
+
+  const handleOpenDecision = (decision: Decision) => {
+    setCurrentResult(decision);
+    setView("results");
   };
 
   if (loading) {
@@ -64,60 +90,68 @@ export function App() {
     return <AuthView />;
   }
 
+  const breadcrumbLabel =
+    view === "overview"
+      ? "Overview"
+      : view === "history"
+        ? "History"
+        : view === "form"
+          ? "New decision"
+          : view === "analyzing"
+            ? "Analyzing..."
+            : "Results";
+
   return (
-    <div className="app-shell">
-      <aside className="sidebar">
-        <div className="brand">
-          <span className="brand-mark" aria-hidden="true">
-            <svg viewBox="0 0 24 24" fill="none">
-              <path d="M4.5 7.5h13m0 0-3-3m3 3-3 3M19.5 16.5h-13m0 0 3-3m-3 3 3 3" />
-            </svg>
-          </span>
-          <span>Counterpoint</span>
-        </div>
-        <div className="side-label">Workspace</div>
+    <div className={`app-shell ${drawerOpen ? "drawer-open" : ""}`}>
+      {drawerOpen && (
         <button
-          className="nav-item active"
-          onClick={handleNewDecision}
-          disabled={isStreaming}
-        >
-          <span>✳</span> New decision
-        </button>
-        <div className="side-label criteria-label">
-          Your criteria
-          <button className="tiny-button" aria-label="Edit criteria">
-            Edit
-          </button>
-        </div>
-        <div className="criteria-list">
-          {criteria.length === 0 ? (
-            <p className="empty-criteria">No criteria yet</p>
-          ) : (
-            criteria.map((crit, index) => (
-              <div key={crit} className="criterion">
-                <span className={`dot dot-${index % 4}`}></span>
-                <span>{crit}</span>
-              </div>
-            ))
-          )}
-        </div>
-        <div className="sidebar-footer">
-          <span className="user-email">{user.email}</span>
-        </div>
-      </aside>
+          type="button"
+          className="mobile-drawer-backdrop"
+          aria-label="Close navigation menu"
+          onClick={() => setDrawerOpen(false)}
+        />
+      )}
+
+      <Sidebar
+        user={user}
+        criteria={criteria}
+        activeSection={activeSection}
+        disabled={isStreaming}
+        onNavigate={handleNavigate}
+        onLogout={() => {
+          void logout();
+        }}
+      />
+
       <main className="main-content">
         <header className="topbar">
           <div className="breadcrumb">
-            Decisions <span>/</span>{" "}
-            <b>
-              {view === "form"
-                ? "New decision"
-                : view === "analyzing"
-                ? "Analyzing..."
-                : "Results"}
-            </b>
+            <button
+              type="button"
+              className="mobile-menu-trigger"
+              aria-label="Open navigation menu"
+              onClick={() => setDrawerOpen(true)}
+            >
+              <Menu size={16} aria-hidden="true" />
+            </button>
+            Decisions <span>/</span> <b>{breadcrumbLabel}</b>
           </div>
         </header>
+
+        {view === "overview" && (
+          <WorkspaceOverview
+            onNewDecision={handleNewDecision}
+            onOpenHistory={() => setView("history")}
+            onOpenDecision={handleOpenDecision}
+          />
+        )}
+
+        {view === "history" && (
+          <HistoryView
+            onSelectDecision={handleOpenDecision}
+            onNewDecision={handleNewDecision}
+          />
+        )}
 
         {view === "form" && (
           <>
@@ -175,6 +209,12 @@ export function App() {
           <ResultsBrief decision={currentResult} />
         )}
       </main>
+
+      <MobileNav
+        activeSection={activeSection}
+        disabled={isStreaming}
+        onNavigate={handleNavigate}
+      />
     </div>
   );
 }
