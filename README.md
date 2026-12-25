@@ -44,42 +44,51 @@ Run `python backend/evaluate_retrieval.py` for a reproducible toy comparison of 
 ## Architecture
 
 ```text
-Browser (TypeScript + Vite)
+Browser (React 19 + TypeScript + Vite)
         │
         │  /api requests, cookie-based session
         ▼
 FastAPI service (Python)
         ├── Authentication and rate limiting
         ├── Decision workflow orchestration
+        ├── Citation provenance validation
         ├── Provider adapters and response validation
-        └── SQLite persistence
+        └── SQLite persistence with trace IDs
                 ├── Groq — reasoning roles
-                ├── Google Gemini — visual analysis and learning review
+                ├── Google Gemini (gemini-2.0-flash-exp) — visual analysis and learning review
                 └── Tavily — current web research
 ```
 
-- **Frontend:** TypeScript, Vite, and CSS
+- **Frontend:** React 19, TypeScript, Vite, and CSS (20+ JSX components)
 - **Backend:** FastAPI, Uvicorn, Pydantic, and HTTPX
 - **Database:** SQLite with WAL mode and indexed user decision history
-- **Authentication:** Scrypt password hashing and hashed, expiring session tokens
+- **Authentication:** Scrypt (n=2^14) password hashing and hashed, expiring session tokens
+- **Quality:** Citation provenance guard (rejects unverified URLs), trace IDs per analysis
 - **Deployment:** Vercel for the frontend and Render for the API
 
 ## Performance and quality metrics
 
-Measured locally on **Windows (OS build 10.0.26300), PowerShell 5.1, Node.js 24.12.0, and Python 3.14.3**. Wall-clock build and test times are machine-dependent. The Vite-reported build duration is included separately from the full command time.
+Measured locally on **Windows (OS build 10.0.26300), PowerShell 5.1, Node.js 24.12.0, and Python 3.14.3**. Wall-clock build and test times are machine-dependent.
 
 | Metric | Measured result |
 |---|---:|
-| `npm run build` wall time | 2.08 s |
-| Vite build duration | ~240 ms |
-| JavaScript bundle, before compression | 77.60 KB |
-| CSS bundle, before compression | 53.95 KB |
-| Generated `dist/` output | 154,287 bytes across 3 files |
-| `python backend/evaluate_quality.py` | Labeled quality evaluation (citation fidelity, scorecard schema, groundedness) |
-| Backend unittest suite | 18 tests discovered; ~3.3 s wall time |
-| `python -m unittest discover -s backend -p "test_*.py" -v` wall time | 3.27 s |
+| `npm run build` wall time | 2.38 s |
+| Vite build duration | ~2.38 s |
+| JavaScript bundle, before compression | 259 KB (80 KB gzip) |
+| CSS bundle, before compression | 69 KB (13 KB gzip) |
+| TypeScript errors (strict mode) | 0 |
+| Frontend test suite (`npm test`) | 13 tests pass in 20.42 s |
+| Backend test suite (`python -m unittest discover -s backend -p "test_*.py" -v`) | 18 tests pass in 14.30 s |
+| Quality evaluation (`python backend/evaluate_quality.py`) | 2 labeled cases (citation fidelity, groundedness, schema validation) |
 | SQLite connection timeout | 10 s |
 | Provider request timeout | 90 s |
+
+### Citation provenance and quality
+
+- **Citation guard:** `backend/provenance.py` validates all LLM-produced URLs against Tavily results; unverified URLs are replaced with `[CITATION UNVERIFIED]` warnings. Tested with 5 passing unit tests.
+- **Trace IDs:** Per-analysis trace IDs in SQLite `analysis_traces` table track provider, model, latency_ms, and token usage per stage.
+- **Quality evaluation:** 2 labeled cases measure citation fidelity, scorecard schema validity, and groundedness. See `backend/fixtures/quality_cases.json` and run `python backend/evaluate_quality.py`.
+- **Model migration:** Updated from deprecated `gemini-2.5-flash` (EOL 2026-12-01) to `gemini-2.0-flash-exp` via `GEMINI_MODEL` env var.
 
 ### Input, capacity, and reliability
 
@@ -209,32 +218,75 @@ Do not submit information you are not comfortable sending to these providers or 
 ```text
 .
 ├── backend/
-│   ├── main.py                 # FastAPI application and SQLite access
-│   ├── requirements.txt        # Python dependencies
-│   └── test_workflow_smoke.py  # Provider-mocked workflow test
-├── public/                     # Static assets
+│   ├── main.py                      # FastAPI application and SQLite access
+│   ├── providers.py                 # Provider adapters (Groq, Gemini, Tavily)
+│   ├── provenance.py                # Citation URL validation guard
+│   ├── traces.py                    # Trace ID infrastructure
+│   ├── validation.py                # Deterministic scorecard math
+│   ├── decision_insights.py         # TF-IDF lexical similarity
+│   ├── evaluate_quality.py          # Quality evaluation harness
+│   ├── fixtures/quality_cases.json  # Labeled test cases
+│   ├── requirements.txt             # Python dependencies
+│   ├── test_provenance.py           # Citation guard tests
+│   ├── test_decision_insights.py    # Similarity and streaming tests
+│   └── test_workflow_smoke.py       # End-to-end workflow tests
 ├── src/
-│   ├── main.ts                 # Frontend UI and API integration
-│   ├── api.ts                  # Typed API client helpers
-│   ├── landing.ts              # Public landing page and sample brief
-│   ├── observatory.ts          # Decision Observatory visual map
-│   ├── renderText.ts           # Structured text rendering helpers
-│   ├── counter.ts              # Utility helpers
-│   ├── style.css               # Application styles
-│   ├── landing.css             # Landing page styles
-│   └── *.test.ts               # Frontend unit tests (vitest)
+│   ├── main.tsx                     # React entry point
+│   ├── App.tsx                      # App shell with auth routing
+│   ├── types/index.ts               # TypeScript type definitions
+│   ├── lib/
+│   │   ├── api.ts                   # Typed API client helpers
+│   │   └── formatText.tsx           # Text rendering with citations
+│   ├── hooks/
+│   │   ├── useAuth.ts               # Authentication hook
+│   │   ├── useTheme.ts              # Theme persistence
+│   │   ├── useDraft.ts              # sessionStorage draft persistence
+│   │   ├── useCriteria.ts           # localStorage criteria defaults
+│   │   └── useWorkflowStream.ts     # NDJSON streaming with cancel
+│   ├── components/
+│   │   ├── auth/                    # AuthView, AuthForm
+│   │   ├── decision/                # DecisionForm, TopicInput, OptionsInput, etc.
+│   │   ├── analysis/                # AnalysisProgressCard, StageList
+│   │   ├── results/                 # ResultsBrief, ScorecardMatrix
+│   │   └── lifecycle/               # RevisitDatePicker, OutcomeCapture
+│   ├── styles/
+│   │   └── main.css                 # Imports existing CSS
+│   ├── api.test.ts                  # API client tests
+│   ├── landing.test.ts              # Landing page tests (legacy)
+│   ├── observatory.test.ts          # Decision map tests (legacy)
+│   ├── renderText.test.ts           # Text formatting tests
+│   └── workflow.test.ts             # NDJSON streaming tests
+├── public/                          # Static assets
 ├── index.html
-├── render.yaml                 # Render API service
-└── vercel.json                 # Vercel frontend and API rewrite
+├── vite.config.ts                   # Vite configuration
+├── tsconfig.json                    # TypeScript strict mode config
+├── render.yaml                      # Render API service blueprint
+├── vercel.json                      # Vercel frontend + API rewrite
+├── COMPONENT_INVENTORY.md           # 40+ component migration map
+├── STATUS.md                        # Progress tracking
+└── VERIFICATION.md                  # What was/wasn't tested
 ```
 
 ## Local checks
 
 ```powershell
+# Build frontend
 npm run build
-python -m py_compile backend/main.py
+
+# Run frontend tests
+npm test
+
+# Run backend tests
 python -m unittest discover -s backend -p "test_*.py" -v
+
+# Run quality evaluation
+python backend/evaluate_quality.py
+
+# Type check Python
+python -m py_compile backend/main.py
 ```
+
+For detailed verification results, see [VERIFICATION.md](./VERIFICATION.md).
 
 ## Current limitations
 
