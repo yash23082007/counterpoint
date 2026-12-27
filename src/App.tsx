@@ -101,7 +101,12 @@ export function App() {
       );
     }
     if (publicView === "auth") {
-      return <AuthView onBack={() => setPublicView("landing")} />;
+      return (
+        <AuthView
+          onBack={() => setPublicView("landing")}
+          onExploreSample={() => setPublicView("sample")}
+        />
+      );
     }
     return (
       <LandingView
