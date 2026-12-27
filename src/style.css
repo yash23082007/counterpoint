@@ -1285,7 +1285,7 @@ textarea#topic {
 
 .result-topic {
   font-size: 12px;
-  color: #77756d;
+  color: var(--muted);
 }
 
 .option-comparison, .mind-changer-note {
@@ -1562,14 +1562,14 @@ textarea#topic {
   width: 28px;
   display: grid;
   place-items: center;
-  background: #edf1eb;
+  background: var(--evidence-bg);
   border-radius: 6px;
-  color: #647961;
+  color: var(--green);
 }
 
 .argument-against .argument-symbol {
-  background: #f5ece8;
-  color: #a26f60;
+  background: color-mix(in srgb, var(--fault-color) 10%, var(--paper));
+  color: var(--fault-color);
 }
 
 .argument-label {
@@ -1675,8 +1675,8 @@ textarea#topic {
 }
 
 .verdict-icon {
-  background: #f5f1e7;
-  color: #a28c59;
+  background: color-mix(in srgb, var(--amber) 14%, var(--paper));
+  color: var(--amber-strong);
 }
 
 .outcome-card {
@@ -1771,7 +1771,7 @@ textarea#topic {
   border: 0;
   background: none;
   padding: 0;
-  color: #77766d;
+  color: var(--muted);
   font-size: 10px;
 }
 
@@ -1836,8 +1836,8 @@ textarea#topic {
   height: 31px;
   width: 31px;
   border-radius: 4px;
-  background: #edf1eb;
-  color: #647961;
+  background: var(--evidence-bg);
+  color: var(--green);
   display: grid;
   place-items: center;
 }
@@ -1982,7 +1982,7 @@ dialog {
 .help-step p {
   font-size: 11px;
   line-height: 1.6;
-  color: #777;
+  color: var(--muted);
   margin: 0;
 }
 
@@ -2771,7 +2771,7 @@ dialog {
 
 .score-track i { display: block; height: 100%; border-radius: inherit; background: #6c9b7a; }
 
-.scorecard-item p { margin: 5px 0 0; color: #777b70; font-size: 10px; line-height: 1.55; }
+.scorecard-item p { margin: 5px 0 0; color: var(--muted); font-size: 10px; line-height: 1.55; }
 
 .scorecard-note { margin:10px 0; padding:9px 11px; border-radius: 4px; background:#f7f3eb; color:#74664f; font-size:10px; line-height:1.5; }
 

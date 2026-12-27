@@ -135,7 +135,7 @@ async def gemini_completion(
         raise RuntimeError("GEMINI_API_KEY is not configured in backend/.env")
     response = await _post_with_rate_limit_retry(
         client,
-        f"https://generativelanguage.googleapis.com/v1beta/models/{os.getenv('GEMINI_MODEL', 'gemini-2.0-flash-exp')}:generateContent",
+        f"https://generativelanguage.googleapis.com/v1beta/models/{os.getenv('GEMINI_MODEL', 'gemini-2.5-flash')}:generateContent",
         headers={"x-goog-api-key": key},
         payload={
             "systemInstruction": {"parts": [{"text": system_prompt}]},
