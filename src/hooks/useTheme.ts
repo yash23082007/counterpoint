@@ -15,7 +15,7 @@ export function useTheme() {
     
     const themeMeta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
     if (themeMeta) {
-      themeMeta.content = newTheme === "dark" ? "#111b1c" : "#f2f7f4";
+      themeMeta.content = newTheme === "dark" ? "#11100e" : "#faf8f4";
     }
   };
 

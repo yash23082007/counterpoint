@@ -114,7 +114,7 @@
 
 .stat-card {
   border: 1px solid var(--line, rgba(0, 0, 0, 0.1));
-  border-radius: 8px;
+  border-radius: 6px;
   padding: 16px 18px;
   background: var(--surface, transparent);
   display: flex;
@@ -144,7 +144,7 @@
 
 .overview-panel {
   border: 1px solid var(--line, rgba(0, 0, 0, 0.1));
-  border-radius: 8px;
+  border-radius: 6px;
   padding: 18px 20px;
   background: var(--surface, transparent);
 }
@@ -344,7 +344,7 @@
   gap: 12px;
   text-align: left;
   border: 1px solid var(--line, rgba(0, 0, 0, 0.12));
-  border-radius: 8px;
+  border-radius: 6px;
   padding: 16px 18px;
   background: var(--surface, transparent);
   color: inherit;
@@ -405,7 +405,7 @@
 
 .history-empty {
   border: 1px dashed var(--line, rgba(0, 0, 0, 0.18));
-  border-radius: 8px;
+  border-radius: 6px;
   padding: 36px 24px;
   text-align: center;
 }
@@ -503,7 +503,7 @@
   margin-top: 20px;
   padding: 18px 20px;
   border: 1px solid var(--line, rgba(0, 0, 0, 0.12));
-  border-radius: 8px;
+  border-radius: 6px;
 }
 
 .agent-loop-head {

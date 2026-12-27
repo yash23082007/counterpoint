@@ -4,6 +4,8 @@ import { useAuth } from "./hooks/useAuth";
 import { useCriteria } from "./hooks/useCriteria";
 import { useWorkflowStream } from "./hooks/useWorkflowStream";
 import { AuthView } from "./components/auth/AuthView";
+import { LandingView } from "./components/landing/LandingView";
+import { SampleBriefView } from "./components/landing/SampleBriefView";
 import { Sidebar } from "./components/layout/Sidebar";
 import type { NavSection } from "./components/layout/Sidebar";
 import { MobileNav } from "./components/layout/MobileNav";
@@ -17,6 +19,7 @@ import type { Decision } from "./types";
 import "./styles/main.css";
 
 type AppView = "overview" | "form" | "history" | "analyzing" | "results";
+type PublicView = "landing" | "sample" | "auth";
 
 export function App() {
   const { user, loading, logout } = useAuth();
@@ -24,6 +27,7 @@ export function App() {
   const { stages, error, isStreaming, startStream, cancelStream } =
     useWorkflowStream();
   const [view, setView] = useState<AppView>("overview");
+  const [publicView, setPublicView] = useState<PublicView>("landing");
   const [currentResult, setCurrentResult] = useState<Decision | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
 
@@ -87,7 +91,25 @@ export function App() {
   }
 
   if (!user) {
-    return <AuthView />;
+    if (publicView === "sample") {
+      return (
+        <SampleBriefView
+          onBack={() => setPublicView("landing")}
+          onStartDecision={() => setPublicView("auth")}
+          onSignIn={() => setPublicView("auth")}
+        />
+      );
+    }
+    if (publicView === "auth") {
+      return <AuthView onBack={() => setPublicView("landing")} />;
+    }
+    return (
+      <LandingView
+        onSignIn={() => setPublicView("auth")}
+        onStartDecision={() => setPublicView("auth")}
+        onExploreSample={() => setPublicView("sample")}
+      />
+    );
   }
 
   const breadcrumbLabel =

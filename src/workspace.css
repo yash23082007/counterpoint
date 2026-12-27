@@ -3,7 +3,7 @@
 .overview-hero {
   padding: 30px 32px;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: 6px;
   background: var(--mist);
 }
 .overview-hero h1 {
@@ -31,7 +31,7 @@
 .overview-empty {
   border: 1px solid var(--line);
   background: var(--paper);
-  border-radius: 8px;
+  border-radius: 6px;
   padding: 16px 18px;
 }
 .overview-stat { display: grid; gap: 6px; }
@@ -75,7 +75,7 @@
   border: 1px solid var(--line);
   background: var(--paper);
   color: var(--ink);
-  border-radius: 7px;
+  border-radius: 4px;
   padding: 14px 16px;
 }
 .overview-decision:hover,
@@ -93,7 +93,7 @@
 .overview-steps span {
   padding: 6px 10px;
   border: 1px solid var(--line);
-  border-radius: 5px;
+  border-radius: 4px;
   color: var(--ink);
   background: var(--paper);
   font: 10px var(--mono);
@@ -109,7 +109,7 @@
   margin: 12px 0;
   padding: 12px;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: 6px;
   background: var(--mist);
 }
 .related-decisions button { padding: 9px 12px; font-size: 12px; border-radius: 6px; }
@@ -128,7 +128,7 @@
   gap: 9px;
   padding: 11px 12px;
   border: 1px solid var(--line);
-  border-radius: 7px;
+  border-radius: 4px;
   color: var(--muted);
   font-size: 12px;
 }
@@ -155,7 +155,7 @@
   border: 1px solid var(--line);
   background: var(--mist);
   padding: 12px 16px;
-  border-radius: 8px;
+  border-radius: 6px;
   margin-bottom: 18px;
 }
 .workflow-plan p { color: var(--muted); font-size: 12px; margin: 5px 0 0; }

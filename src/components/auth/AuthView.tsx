@@ -2,11 +2,16 @@ import { useState } from "react";
 import { ThemeToggle } from "../common/ThemeToggle";
 import { AuthForm } from "./AuthForm";
 
-export function AuthView() {
+export function AuthView({ onBack }: { onBack?: () => void }) {
   const [mode, setMode] = useState<"login" | "signup">("login");
 
   return (
     <section className="auth-view" id="auth-view">
+      {onBack && (
+        <button type="button" className="auth-back pub-link" onClick={onBack}>
+          ← Back to overview
+        </button>
+      )}
       <div className="auth-panel">
         <ThemeToggle className="auth-theme-toggle" />
         <div className="brand auth-brand">
