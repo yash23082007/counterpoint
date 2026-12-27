@@ -1,4 +1,4 @@
-import { LayoutDashboard, Plus, History } from "lucide-react";
+import { LayoutDashboard, Plus, History, Brain, Settings } from "lucide-react";
 import type { NavSection } from "./Sidebar";
 
 interface MobileNavProps {
@@ -7,6 +7,18 @@ interface MobileNavProps {
   onNavigate: (section: NavSection) => void;
 }
 
+const items: {
+  section: NavSection;
+  label: string;
+  icon: typeof LayoutDashboard;
+}[] = [
+  { section: "overview", label: "Overview", icon: LayoutDashboard },
+  { section: "form", label: "New", icon: Plus },
+  { section: "history", label: "History", icon: History },
+  { section: "learning", label: "Learning", icon: Brain },
+  { section: "account", label: "Account", icon: Settings },
+];
+
 export function MobileNav({
   activeSection,
   disabled = false,
@@ -14,33 +26,18 @@ export function MobileNav({
 }: MobileNavProps) {
   return (
     <nav className="mobile-nav" aria-label="Mobile navigation">
-      <button
-        type="button"
-        className={`mobile-nav-item ${activeSection === "overview" ? "active" : ""}`}
-        onClick={() => onNavigate("overview")}
-        disabled={disabled}
-      >
-        <LayoutDashboard size={18} strokeWidth={1.6} aria-hidden="true" />
-        <span>Overview</span>
-      </button>
-      <button
-        type="button"
-        className={`mobile-nav-item ${activeSection === "form" ? "active" : ""}`}
-        onClick={() => onNavigate("form")}
-        disabled={disabled}
-      >
-        <Plus size={18} strokeWidth={1.6} aria-hidden="true" />
-        <span>New</span>
-      </button>
-      <button
-        type="button"
-        className={`mobile-nav-item ${activeSection === "history" ? "active" : ""}`}
-        onClick={() => onNavigate("history")}
-        disabled={disabled}
-      >
-        <History size={18} strokeWidth={1.6} aria-hidden="true" />
-        <span>History</span>
-      </button>
+      {items.map(({ section, label, icon: Icon }) => (
+        <button
+          key={section}
+          type="button"
+          className={`mobile-nav-item ${activeSection === section ? "active" : ""}`}
+          onClick={() => onNavigate(section)}
+          disabled={disabled}
+        >
+          <Icon size={18} strokeWidth={1.6} aria-hidden="true" />
+          <span>{label}</span>
+        </button>
+      ))}
     </nav>
   );
 }

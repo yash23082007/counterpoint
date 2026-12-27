@@ -11,6 +11,8 @@ import type { NavSection } from "./components/layout/Sidebar";
 import { MobileNav } from "./components/layout/MobileNav";
 import { WorkspaceOverview } from "./components/layout/WorkspaceOverview";
 import { HistoryView } from "./components/history/HistoryView";
+import { LearningView } from "./components/learning/LearningView";
+import { AccountView } from "./components/account/AccountView";
 import { DecisionForm } from "./components/decision/DecisionForm";
 import { AnalysisProgressCard } from "./components/analysis/AnalysisProgressCard";
 import { ResultsBrief } from "./components/results/ResultsBrief";
@@ -18,7 +20,14 @@ import type { DecisionSubmitData } from "./components/decision/DecisionForm";
 import type { Decision } from "./types";
 import "./styles/main.css";
 
-type AppView = "overview" | "form" | "history" | "analyzing" | "results";
+type AppView =
+  | "overview"
+  | "form"
+  | "history"
+  | "learning"
+  | "account"
+  | "analyzing"
+  | "results";
 type PublicView = "landing" | "sample" | "auth";
 
 export function App() {
@@ -32,8 +41,10 @@ export function App() {
   const [drawerOpen, setDrawerOpen] = useState(false);
 
   const activeSection: NavSection =
-    view === "overview"
-      ? "overview"
+    view === "overview" ||
+    view === "learning" ||
+    view === "account"
+      ? view
       : view === "history"
         ? "history"
         : "form";
@@ -122,11 +133,15 @@ export function App() {
       ? "Overview"
       : view === "history"
         ? "History"
-        : view === "form"
-          ? "New decision"
-          : view === "analyzing"
-            ? "Analyzing..."
-            : "Results";
+        : view === "learning"
+          ? "Outcomes & learning"
+          : view === "account"
+            ? "Account settings"
+            : view === "form"
+              ? "New decision"
+              : view === "analyzing"
+                ? "Analyzing..."
+                : "Results";
 
   return (
     <div className={`app-shell ${drawerOpen ? "drawer-open" : ""}`}>
@@ -178,6 +193,14 @@ export function App() {
             onSelectDecision={handleOpenDecision}
             onNewDecision={handleNewDecision}
           />
+        )}
+
+        {view === "learning" && (
+          <LearningView onOpenDecision={handleOpenDecision} />
+        )}
+
+        {view === "account" && (
+          <AccountView user={user} onDeleted={() => void logout()} />
         )}
 
         {view === "form" && (

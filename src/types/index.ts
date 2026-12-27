@@ -79,17 +79,15 @@ export interface Decision {
   sources?: Source[];
 }
 
-export interface QuotaInfo {
-  remaining: number;
+export interface QuotaBucket {
   limit: number;
-  reset_at: number;
+  used: number;
+  remaining: number;
+  resets_at: number | null;
 }
 
-export interface Quota {
-  analyses: QuotaInfo;
-  framing: QuotaInfo;
-  scenarios: QuotaInfo;
-  learning_reviews: QuotaInfo;
+export interface QuotaResponse {
+  quotas: Record<string, QuotaBucket>;
 }
 
 export interface StageEvent {

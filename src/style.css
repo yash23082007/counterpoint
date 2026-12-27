@@ -27,6 +27,7 @@
   --evidence-bg: #e5efea;
   --inference-bg: #f9efe0;
   --fault-color: #9e2a2b;
+  --bg: var(--page);
 }
 
 [data-theme="dark"] {
@@ -1125,7 +1126,7 @@ textarea#topic {
 
 .form-error {
   font-size: 11px;
-  color: #9e2a2b;
+  color: var(--fault-color);
   margin: 0 0 10px;
 }
 
@@ -2447,7 +2448,7 @@ dialog {
 .auth-error {
   min-height: 16px;
   margin-top: 9px;
-  color: #9e2a2b;
+  color: var(--fault-color);
   font-size: 10px;
 }
 
@@ -2492,12 +2493,12 @@ dialog {
 
 .account-actions .account-danger,
 .secondary-button.account-danger {
-  color: #9e2a2b;
+  color: var(--fault-color);
 }
 
 .account-actions .account-danger:hover,
 .secondary-button.account-danger:hover {
-  color: #9e2a2b;
+  color: var(--fault-color);
 }
 
 .account-dialog-actions {
@@ -2549,14 +2550,15 @@ dialog {
 }
 
 :root[data-theme="dark"] {
-  --ink: #e8e5da;
-  --muted: #a29f91;
-  --line: #373b32;
-  --paper: #191b17;
-  --green: #b6c49a;
-  --accent: #d39a68;
-  --mist: #282b23;
-  --deep: #e8e2d2;
+  --ink: #f4f0e8;
+  --muted: #b8b2a6;
+  --line: #302d27;
+  --paper: #191714;
+  --green: #6bbf9b;
+  --accent: #e06d53;
+  --mist: #211f1b;
+  --deep: #f4f0e8;
+  --bg: var(--page);
   background: #11100e;
 }
 
@@ -2649,8 +2651,19 @@ dialog {
 :root[data-theme="dark"] .start-button, :root[data-theme="dark"] .save-button {
   border-radius: 4px;
   background: var(--primary);
-  color: #fff;
+  color: #2b0c06;
   letter-spacing: 0.15px;
+}
+
+:root[data-theme="dark"] .account-danger-solid {
+  background: var(--fault-color);
+  color: #2e0b09;
+}
+
+:root[data-theme="dark"] .help-note,
+:root[data-theme="dark"] .mind-changer-note {
+  background: #211f1b;
+  border-color: var(--line);
 }
 
 :root[data-theme="dark"] .start-button:hover, :root[data-theme="dark"] .save-button:hover { background: #f0a37e; }

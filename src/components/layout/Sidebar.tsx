@@ -1,8 +1,13 @@
-import { LayoutDashboard, Plus, History, LogOut } from "lucide-react";
+import { LayoutDashboard, Plus, History, Brain, Settings, LogOut } from "lucide-react";
 import type { User } from "../../types";
 import { ThemeToggle } from "../common/ThemeToggle";
 
-export type NavSection = "overview" | "form" | "history";
+export type NavSection =
+  | "overview"
+  | "form"
+  | "history"
+  | "learning"
+  | "account";
 
 interface SidebarProps {
   user: User;
@@ -61,7 +66,25 @@ export function Sidebar({
           disabled={disabled}
         >
           <History size={15} strokeWidth={1.75} aria-hidden="true" />
-          <span>History</span>
+          <span>Decision history</span>
+        </button>
+        <button
+          type="button"
+          className={`nav-item ${activeSection === "learning" ? "active" : ""}`}
+          onClick={() => onNavigate("learning")}
+          disabled={disabled}
+        >
+          <Brain size={15} strokeWidth={1.75} aria-hidden="true" />
+          <span>Outcomes & learning</span>
+        </button>
+        <button
+          type="button"
+          className={`nav-item ${activeSection === "account" ? "active" : ""}`}
+          onClick={() => onNavigate("account")}
+          disabled={disabled}
+        >
+          <Settings size={15} strokeWidth={1.75} aria-hidden="true" />
+          <span>Account settings</span>
         </button>
       </nav>
 
