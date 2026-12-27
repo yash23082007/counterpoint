@@ -116,6 +116,20 @@ export function WorkspaceOverview({
         </p>
       )}
 
+      {!loading && (insights?.revisits_due ?? 0) > 0 && (
+        <div className="revisit-alert" role="status">
+          <strong>
+            {insights!.revisits_due} decision
+            {insights!.revisits_due === 1 ? " has" : "s have"} reached{" "}
+            {insights!.revisits_due === 1 ? "its" : "their"} revisit date.
+          </strong>{" "}
+          Record what actually happened to calibrate future briefs.{" "}
+          <button type="button" className="tiny-button" onClick={onOpenHistory}>
+            Review in history
+          </button>
+        </div>
+      )}
+
       <div className="overview-stats-grid" aria-label="Workspace metrics">
         <article className="stat-card">
           <span className="stat-label">Saved decisions</span>
@@ -162,10 +176,21 @@ export function WorkspaceOverview({
           {loading ? (
             <p className="muted-copy">Loading recent briefs…</p>
           ) : recent.length === 0 ? (
-            <p className="muted-copy">
-              No decisions saved yet. Start your first analysis to populate your
-              history.
-            </p>
+            <div className="overview-empty">
+              <p className="muted-copy">
+                You have no saved decisions yet. Frame a real choice with 2–5
+                options to run live web research, opposing arguments, and a
+                weighted scorecard.
+              </p>
+              <button
+                type="button"
+                className="primary-button"
+                onClick={onNewDecision}
+              >
+                <Plus size={15} strokeWidth={2} aria-hidden="true" />
+                Frame your first decision
+              </button>
+            </div>
           ) : (
             <ul className="recent-list">
               {recent.map((item) => (
@@ -177,7 +202,11 @@ export function WorkspaceOverview({
                   >
                     <span className="recent-topic">{item.topic}</span>
                     <span className="recent-meta">
-                      {item.outcome?.choice ? "Outcome recorded" : "Open"}
+                      {item.revisit_at && !item.outcome?.choice
+                        ? `Revisit ${new Date(item.revisit_at * 1000).toLocaleDateString()}`
+                        : item.outcome?.choice
+                          ? "Outcome recorded"
+                          : "Open"}
                     </span>
                   </button>
                 </li>

@@ -522,3 +522,27 @@
   .learning-layout { grid-template-columns: 1fr; }
   .scenario-compare { grid-template-columns: 1fr; }
 }
+
+/* Overview revisit alert + empty state */
+.revisit-alert {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  border: 1px solid color-mix(in srgb, var(--amber) 45%, var(--line));
+  border-left: 3px solid var(--amber);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--amber) 8%, var(--paper));
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 1.5;
+  padding: 12px 16px;
+  margin-bottom: 18px;
+}
+.overview-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 8px 0;
+}

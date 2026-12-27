@@ -12,7 +12,14 @@ interface ResultsBriefProps {
   decision: Decision;
 }
 
-type ResultsTab = "brief" | "scorecard" | "scenario" | "timeline";
+type ResultsTab =
+  | "brief"
+  | "arguments"
+  | "redteam"
+  | "scorecard"
+  | "sources"
+  | "scenario"
+  | "timeline";
 
 export function ResultsBrief({ decision: initialDecision }: ResultsBriefProps) {
   const [decision, setDecision] = useState(initialDecision);
@@ -28,9 +35,24 @@ export function ResultsBrief({ decision: initialDecision }: ResultsBriefProps) {
   const tabs: { key: ResultsTab; label: string; show: boolean }[] = [
     { key: "brief", label: "Executive brief", show: true },
     {
+      key: "arguments",
+      label: "Arguments & debate",
+      show: !!(decision.for || decision.against),
+    },
+    {
+      key: "redteam",
+      label: "Red-team analysis",
+      show: !!decision.red_team,
+    },
+    {
       key: "scorecard",
       label: "Weighted scorecard",
       show: !!(decision.scorecard && decision.scorecard.length > 0),
+    },
+    {
+      key: "sources",
+      label: `Evidence & sources${decision.sources?.length ? ` (${decision.sources.length})` : ""}`,
+      show: !!(decision.sources && decision.sources.length > 0),
     },
     { key: "scenario", label: "Scenario testing", show: !!decision.id },
     { key: "timeline", label: "Timeline", show: !!decision.id },
@@ -117,55 +139,6 @@ export function ResultsBrief({ decision: initialDecision }: ResultsBriefProps) {
             </div>
           )}
 
-          <div className="argument-grid">
-            <div className="argument-card argument-for">
-              <div className="argument-head">
-                <div className="argument-symbol">+</div>
-                <div>
-                  <span className="argument-label">SUPPORTING CASE</span>
-                  <h3>Arguments For</h3>
-                </div>
-              </div>
-              <FormattedText
-                text={decision.for}
-                sourceCount={decision.sources?.length ?? 0}
-                className="argument-copy"
-              />
-            </div>
-
-            <div className="argument-card argument-against">
-              <div className="argument-head">
-                <div className="argument-symbol">−</div>
-                <div>
-                  <span className="argument-label">OPPOSING CASE</span>
-                  <h3>Arguments Against</h3>
-                </div>
-              </div>
-              <FormattedText
-                text={decision.against}
-                sourceCount={decision.sources?.length ?? 0}
-                className="argument-copy"
-              />
-            </div>
-          </div>
-
-          {decision.red_team && (
-            <div className="verdict-card">
-              <div className="verdict-head">
-                <div className="verdict-icon">⚠</div>
-                <div>
-                  <span className="argument-label">RED TEAM REVIEW</span>
-                  <h3>Critical Review</h3>
-                </div>
-              </div>
-              <FormattedText
-                text={decision.red_team}
-                sourceCount={decision.sources?.length ?? 0}
-                className="verdict-copy"
-              />
-            </div>
-          )}
-
           <div className="verdict-card">
             <div className="verdict-head">
               <div className="verdict-icon">⚖</div>
@@ -197,34 +170,6 @@ export function ResultsBrief({ decision: initialDecision }: ResultsBriefProps) {
               </div>
             )}
           </div>
-
-          {decision.sources && decision.sources.length > 0 && (
-            <div className="framing-card">
-              <span className="argument-label">
-                SOURCES · TAVILY RESEARCHER
-              </span>
-              <div className="verdict-copy">
-                <ol>
-                  {decision.sources.map((source, index) => (
-                    <li key={index} id={`source-${index + 1}`}>
-                      <strong>{source.title}</strong>
-                      <br />
-                      <a
-                        href={source.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                      >
-                        {source.url}
-                      </a>
-                      {source.published_date && (
-                        <small> · Published {source.published_date}</small>
-                      )}
-                    </li>
-                  ))}
-                </ol>
-              </div>
-            </div>
-          )}
 
           {decision.id && <AgentLoopPanel decisionId={decision.id} />}
 
@@ -264,6 +209,61 @@ export function ResultsBrief({ decision: initialDecision }: ResultsBriefProps) {
         </>
       )}
 
+      {tab === "arguments" && (
+        <div className="argument-grid">
+          {decision.for && (
+            <div className="argument-card argument-for">
+              <div className="argument-head">
+                <div className="argument-symbol">+</div>
+                <div>
+                  <span className="argument-label">SUPPORTING CASE</span>
+                  <h3>Arguments For</h3>
+                </div>
+              </div>
+              <FormattedText
+                text={decision.for}
+                sourceCount={decision.sources?.length ?? 0}
+                className="argument-copy"
+              />
+            </div>
+          )}
+
+          {decision.against && (
+            <div className="argument-card argument-against">
+              <div className="argument-head">
+                <div className="argument-symbol">−</div>
+                <div>
+                  <span className="argument-label">OPPOSING CASE</span>
+                  <h3>Arguments Against</h3>
+                </div>
+              </div>
+              <FormattedText
+                text={decision.against}
+                sourceCount={decision.sources?.length ?? 0}
+                className="argument-copy"
+              />
+            </div>
+          )}
+        </div>
+      )}
+
+      {tab === "redteam" && decision.red_team && (
+        <div className="verdict-card">
+          <div className="verdict-head">
+            <div className="verdict-icon">⚠</div>
+            <div>
+              <span className="argument-label">RED TEAM REVIEW</span>
+              <h3>Critical Review</h3>
+            </div>
+          </div>
+          <FormattedText
+            text={decision.red_team}
+            sourceCount={decision.sources?.length ?? 0}
+            className="verdict-copy"
+          />
+        </div>
+      )}
+
       {tab === "scorecard" && decision.scorecard && (
         <ScorecardMatrix
           scorecard={decision.scorecard}
@@ -272,6 +272,34 @@ export function ResultsBrief({ decision: initialDecision }: ResultsBriefProps) {
           weightedTotals={decision.weighted_totals}
           sourceCount={decision.sources?.length ?? 0}
         />
+      )}
+
+      {tab === "sources" && decision.sources && decision.sources.length > 0 && (
+        <div className="framing-card">
+          <span className="argument-label">
+            SOURCES · TAVILY RESEARCHER · {decision.sources.length} VERIFIED
+          </span>
+          <div className="verdict-copy">
+            <ol>
+              {decision.sources.map((source, index) => (
+                <li key={index} id={`source-${index + 1}`}>
+                  <strong>{source.title}</strong>
+                  <br />
+                  <a
+                    href={source.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    {source.url}
+                  </a>
+                  {source.published_date && (
+                    <small> · Published {source.published_date}</small>
+                  )}
+                </li>
+              ))}
+            </ol>
+          </div>
+        </div>
       )}
 
       {tab === "scenario" && decision.id && (
