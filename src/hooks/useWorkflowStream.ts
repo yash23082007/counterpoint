@@ -1,6 +1,6 @@
 import { useState, useRef, useCallback } from "react";
 import type { Decision, WorkflowEvent, StageEvent } from "../types";
-import { formatApiError } from "../lib/api";
+import { apiFetch, formatApiError } from "../lib/api";
 
 interface StreamState {
   stages: StageEvent[];
@@ -36,7 +36,7 @@ export function useWorkflowStream() {
     });
 
     try {
-      const response = await fetch(url, {
+      const response = await apiFetch(url, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",

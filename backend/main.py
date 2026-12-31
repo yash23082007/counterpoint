@@ -305,10 +305,27 @@ def session_user(request: Request):
         }
 
 
+CSRF_HEADER = "X-CSRF-Token"
+
+
+def csrf_token(session: str) -> str:
+    # Each session cookie is an independent 256-bit secret. Never expose it to JS.
+    return hmac.digest(session.encode(), b"counterpoint/csrf/v1", "sha256").hex()
+
+
+def verify_csrf(request: Request):
+    supplied = request.headers.get(CSRF_HEADER, "")
+    expected = csrf_token(request.cookies[SESSION_COOKIE])
+    if not supplied.isascii() or not hmac.compare_digest(supplied, expected):
+        raise HTTPException(status_code=403, detail="Session check failed. Refresh and try again.")
+
+
 def require_user(request: Request):
     user = session_user(request)
     if not user:
         raise HTTPException(status_code=401, detail="Sign in to continue.")
+    if request.method not in {"GET", "HEAD", "OPTIONS"}:
+        verify_csrf(request)
     return user
 
 
@@ -326,6 +343,8 @@ def issue_session(response: Response, user_id: int):
                 now,
             ),
         )
+    response.headers["Cache-Control"] = "no-store"
+    response.headers[CSRF_HEADER] = csrf_token(token)
     response.set_cookie(
         SESSION_COOKIE,
         token,
@@ -388,8 +407,12 @@ class LoginRequest(BaseModel):
 
 
 @app.get("/api/auth/me")
-async def auth_me(request: Request):
-    return {"user": session_user(request)}
+async def auth_me(request: Request, response: Response):
+    user = session_user(request)
+    response.headers["Cache-Control"] = "no-store"
+    if user:
+        response.headers[CSRF_HEADER] = csrf_token(request.cookies[SESSION_COOKIE])
+    return {"user": user}
 
 
 @app.post("/api/auth/signup")
@@ -456,7 +479,8 @@ async def login(req: LoginRequest, request: Request, response: Response):
 @app.post("/api/auth/logout")
 async def logout(request: Request, response: Response):
     token = request.cookies.get(SESSION_COOKIE)
-    if token:
+    if token and session_user(request):
+        verify_csrf(request)
         with connect_db() as db:
             db.execute(
                 "DELETE FROM sessions WHERE token_hash = ?",

@@ -17,6 +17,32 @@ export function formatApiError(detail: unknown, fallback: string): string {
   return fallback;
 }
 
+const csrfHeader = "X-CSRF-Token";
+let csrfToken: string | null = null;
+
+// Keep the token in this tab only, including for uploads and streamed analyses.
+export async function apiFetch(url: string, init: RequestInit = {}): Promise<Response> {
+  const target = new URL(url, window.location.href);
+  if (target.origin !== window.location.origin || !target.pathname.startsWith("/api/")) {
+    throw new Error("Expected a local API path.");
+  }
+  const method = (init.method ?? "GET").toUpperCase();
+  const headers = new Headers(init.headers);
+  if (csrfToken && !["GET", "HEAD", "OPTIONS"].includes(method)) {
+    headers.set(csrfHeader, csrfToken);
+  }
+  const response = await fetch(url, { ...init, headers, redirect: "error" });
+  if (response.ok && !init.signal?.aborted) {
+    const path = target.pathname;
+    if (["/api/auth/me", "/api/auth/login", "/api/auth/signup"].includes(path)) {
+      csrfToken = response.headers.get(csrfHeader);
+    } else if (path === "/api/auth/logout" || (path === "/api/me" && method === "DELETE")) {
+      csrfToken = null;
+    }
+  }
+  return response;
+}
+
 export async function apiRequest<T>(
   url: string,
   init: RequestInit = {},
@@ -25,7 +51,7 @@ export async function apiRequest<T>(
   if (init.body !== undefined && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }
-  const response = await fetch(url, {
+  const response = await apiFetch(url, {
     ...init,
     headers,
   });

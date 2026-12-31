@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import type { ChangeEvent } from "react";
 import { FileText, X } from "lucide-react";
+import { apiFetch } from "../../lib/api";
 
 interface ParsedDocument {
   filename: string;
@@ -50,7 +51,7 @@ export function DocumentAttachment({ onExtractedText }: DocumentAttachmentProps)
 
     setLoading(true);
     try {
-      const response = await fetch("/api/documents/parse", {
+      const response = await apiFetch("/api/documents/parse", {
         method: "POST",
         body: formData,
         credentials: "include",

@@ -45,7 +45,8 @@ class WorkflowSmokeTest(unittest.TestCase):
               patch.object(api, "groq_completion", groq),
               patch.object(api, "gemini_completion", gemini),
               TestClient(api.app) as client):
-            client.post("/api/auth/signup", json={"email": "stream@example.org", "password": "long-enough-stream-pass"})
+            signup = client.post("/api/auth/signup", json={"email": "stream@example.org", "password": "long-enough-stream-pass"})
+            client.headers["X-CSRF-Token"] = signup.headers["X-CSRF-Token"]
             response = client.post("/api/debate?stream=true", json={
                 "topic": "Should I change my commute?", "criteria": ["Cost", "Time"],
                 "options": ["Train", "Drive"],
@@ -125,7 +126,7 @@ class WorkflowSmokeTest(unittest.TestCase):
             self.assertEqual(login.status_code, 200, login.text)
             self.assertIsNotNone(client.get("/api/auth/me").json()["user"])
 
-            client.post("/api/auth/logout")
+            client.post("/api/auth/logout", headers={"X-CSRF-Token": login.headers["X-CSRF-Token"]})
             self.assertIsNone(client.get("/api/auth/me").json()["user"])
 
             expired_login = client.post("/api/auth/login", json={
@@ -182,6 +183,7 @@ class WorkflowSmokeTest(unittest.TestCase):
                 "password": "long-enough-provider-pass",
             })
             self.assertEqual(signup.status_code, 200, signup.text)
+            client.headers["X-CSRF-Token"] = signup.headers["X-CSRF-Token"]
             response = client.post("/api/debate", json={
                 "topic": "Should I take the new role?",
                 "criteria": ["Growth"],
@@ -242,6 +244,7 @@ class WorkflowSmokeTest(unittest.TestCase):
                 "password": "long-enough-smoke-pass",
             })
             self.assertEqual(signup.status_code, 200, signup.text)
+            client.headers["X-CSRF-Token"] = signup.headers["X-CSRF-Token"]
 
             response = client.post("/api/debate", json={
                 "topic": "Should I leave my current job?",
@@ -373,6 +376,7 @@ class WorkflowSmokeTest(unittest.TestCase):
                 "password": "long-enough-frame-pass",
             })
             self.assertEqual(signup.status_code, 200, signup.text)
+            client.headers["X-CSRF-Token"] = signup.headers["X-CSRF-Token"]
             response = client.post("/api/frame", json={
                 "topic": "Should I relocate for a new job?",
                 "criteria": ["Cost", "Growth"],
@@ -406,6 +410,7 @@ class WorkflowSmokeTest(unittest.TestCase):
                 "password": "long-enough-frame-pass",
             })
             self.assertEqual(signup.status_code, 200, signup.text)
+            client.headers["X-CSRF-Token"] = signup.headers["X-CSRF-Token"]
             before = client.get("/api/quota").json()["quotas"]["decision-framing"]["used"]
             response = client.post("/api/frame", json={
                 "topic": "Should I relocate for a new job?",
@@ -429,6 +434,7 @@ class WorkflowSmokeTest(unittest.TestCase):
                 "password": "long-enough-learning-pass",
             })
             self.assertEqual(signup.status_code, 200, signup.text)
+            client.headers["X-CSRF-Token"] = signup.headers["X-CSRF-Token"]
             with api.connect_db() as db:
                 user_id = db.execute(
                     "SELECT id FROM users WHERE email = ?",
@@ -459,6 +465,40 @@ class WorkflowSmokeTest(unittest.TestCase):
         self.assertIsNone(observed["image"])
         self.assertIn("USER-REPORTED DECISION RECORDS", observed["prompt"])
         self.assertIn("Learning review decision 0", observed["prompt"])
+
+    def test_csrf_is_required_for_writes_and_tied_to_each_session(self):
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch.object(api, "DB_PATH", str(Path(directory) / "csrf.db")),
+            TestClient(api.app) as client,
+        ):
+            api.initialize_db()
+            credentials = {"email": "csrf@example.org", "password": "test-only-password"}
+            self.assertEqual(client.delete("/api/me").status_code, 401)
+            signup = client.post("/api/auth/signup", json=credentials)
+            token = signup.headers["X-CSRF-Token"]
+            self.assertNotEqual(token, client.cookies[api.SESSION_COOKIE])
+            current = client.get("/api/auth/me")
+            self.assertEqual(current.headers["X-CSRF-Token"], token)
+            self.assertEqual(current.headers["Cache-Control"], "no-store")
+            self.assertEqual(client.delete("/api/me").status_code, 403)
+            self.assertEqual(client.post("/api/auth/logout").status_code, 403)
+            self.assertEqual(client.patch("/api/decisions/1/revisit", json={}).status_code, 403)
+            self.assertEqual(client.post("/api/documents/parse", files={
+                "file": ("note.txt", b"test", "text/plain"),
+            }).status_code, 403)
+            self.assertEqual(client.delete("/api/decisions", headers={
+                "X-CSRF-Token": "incorrect",
+            }).status_code, 403)
+            self.assertEqual(client.get("/api/auth/me").json()["user"]["email"], credentials["email"])
+            login = client.post("/api/auth/login", json=credentials)
+            rotated = login.headers["X-CSRF-Token"]
+            self.assertNotEqual(rotated, token)
+            self.assertEqual(client.delete("/api/me", headers={"X-CSRF-Token": token}).status_code, 403)
+            valid = {"X-CSRF-Token": rotated}
+            self.assertEqual(client.delete("/api/decisions", headers=valid).status_code, 200)
+            self.assertEqual(client.post("/api/auth/logout", headers=valid).status_code, 200)
+            self.assertNotIn("X-CSRF-Token", client.get("/api/auth/me").headers)
 
     def test_weighted_totals_use_priority_weights_and_report_coverage(self):
         totals = api.calculate_weighted_totals(
