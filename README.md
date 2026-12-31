@@ -166,7 +166,9 @@ RESEND_API_KEY
 RESET_FROM
 ```
 
-Password recovery uses [Resend](https://resend.com/docs/api-reference/emails/send-email). Set `RESET_FROM` to a verified sender address and `APP_ORIGIN` to the trusted public HTTPS frontend origin (locally, `http://localhost:5173`). Disable link tracking for recovery mail. The API returns a service-unavailable error if the sender or API key is missing. Each link expires after 30 minutes, and requesting a new link replaces the previous one. Redeeming a link signs out all sessions for that account.
+Without a mail sender, save the one-time recovery code shown at signup in a password manager. Use it under **Forgot password** within a year. Changing or resetting a password issues a replacement. Only the hash is stored. A code cannot restore an erased account. The free demo uses temporary SQLite storage, so export important results before a restart or redeploy.
+
+For optional email recovery via [Resend](https://resend.com/docs/api-reference/emails/send-email), set `RESEND_API_KEY`, `RESET_FROM` (a verified sender) and `APP_ORIGIN` (the trusted frontend origin). Disable link tracking. Each link expires after 30 minutes. A new link replaces any earlier code or link. A successful reset revokes all sessions.
 
 The blueprint sets `DATABASE_PATH=/var/data/counterpoint.db` and `COOKIE_SECURE=true`, and mounts a persistent disk for SQLite. Keep that disk private and back it up securely because it contains account emails, decision context, generated analyses, and outcome notes.
 

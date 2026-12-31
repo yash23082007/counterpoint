@@ -21,6 +21,27 @@ import main as api  # noqa: E402
 
 
 class WorkflowSmokeTest(unittest.TestCase):
+    def test_offline_recovery_rotates_and_invalidates_sessions(self):
+        with (tempfile.TemporaryDirectory() as directory,
+              patch.object(api, "DB_PATH", str(Path(directory) / "offline.db")),
+              patch.object(api, "RESEND_API_KEY", None), TestClient(api.app) as client):
+            api.initialize_db()
+            credentials = {"email": "offline@example.org", "password": "original-password"}
+            signup = client.post("/api/auth/signup", json=credentials)
+            code = signup.json()["recovery_code"]
+            self.assertEqual(len(code), 43)
+            current = client.get("/api/auth/me")
+            self.assertNotIn(code, current.text)
+            self.assertFalse(current.json()["email_recovery"])
+            reset = {"token": code, "password": "replacement-password"}
+            result = client.post("/api/auth/reset-password", json=reset)
+            self.assertEqual(result.headers["cache-control"], "no-store")
+            self.assertNotEqual(code, result.json()["recovery_code"])
+            self.assertIsNone(client.get("/api/auth/me").json()["user"])
+            self.assertEqual(client.post("/api/auth/reset-password", json=reset).status_code, 400)
+            credentials["password"] = reset["password"]
+            self.assertEqual(client.post("/api/auth/login", json=credentials).status_code, 200)
+
     def test_password_recovery(self):
         import httpx
 

@@ -62,7 +62,8 @@ export function InfoView({ page, onBack }: { page: InfoPage; onBack: () => void 
         {page === "/privacy" && (
           <>
             <h2>Account and browser data</h2>
-            <p>We store your email address, a salted password hash and session records. An HttpOnly cookie keeps you signed in for up to seven days. We use hashed network identifiers to limit repeated requests. Resend processes your email address and reset link when you request password recovery.</p>
+            <p>We store your email address, a salted password hash and session records. An HttpOnly cookie keeps you signed in for up to seven days. We use hashed network identifiers to limit repeated requests. We store a hash of your recovery code. When email recovery is enabled, Resend processes your email address and reset link on request.</p>
+            <p>The free demo uses temporary storage. A restart or deployment can erase accounts and decisions. Export important results while you are signed in.</p>
             <p>Your browser can store theme and criteria preferences locally and an unfinished decision in tab session storage. Clear site data to remove browser copies.</p>
             <h2>What leaves the workspace</h2>
             <p>Tavily receives the decision topic and criteria for web research. Keep identifying details out of those fields. The separate personal context field is excluded from web searches.</p>

@@ -109,6 +109,24 @@ it("signs in to the workspace using the app's session state", async () => {
   expect(api.mock.calls.filter(([url]) => url === "/api/auth/me")).toHaveLength(1);
 });
 
+it("shows a single-use replacement code after offline recovery and clears it on continue", async () => {
+  history.replaceState(null, "", "/forgot-password");
+  const visitor = userEvent.setup();
+  const replacement = "b".repeat(43);
+  api.mockResolvedValueOnce(Response.json({ user: null, email_recovery: false }))
+    .mockResolvedValueOnce(Response.json({ ok: true, recovery_code: replacement }));
+  render(<App />);
+  fireEvent.change(await screen.findByLabelText("Recovery code"), { target: { value: "a".repeat(43) } });
+  for (const label of ["New password", "Confirm password"]) {
+    fireEvent.change(screen.getByLabelText(label), { target: { value: "updated-password" } });
+  }
+  await visitor.click(screen.getByText("Reset password"));
+  expect(await screen.findByText(replacement)).toBeVisible();
+  await visitor.click(screen.getByText("Continue"));
+  expect(screen.queryByText(replacement)).toBeNull();
+  expect(screen.getByRole("status")).toHaveTextContent("Password updated");
+});
+
 it("requests a reset and handles a direct email link without sending the token to the sign-in page", async () => {
   history.replaceState(null, "", "/sign-in");
   const visitor = userEvent.setup();

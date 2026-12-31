@@ -5,12 +5,19 @@ import type { User } from "../types";
 export function useAuth() {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
+  const [emailRecovery, setEmailRecovery] = useState(true);
+  const [recoveryCode, setRecoveryCode] = useState<string>();
 
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
-    apiRequest<{ user: User | null }>("/api/auth/me", { signal })
-      .then(data => { if (!signal.aborted) setUser(data.user); })
+    apiRequest<{ user: User | null; email_recovery?: boolean }>("/api/auth/me", { signal })
+      .then(data => {
+        if (!signal.aborted) {
+          setUser(data.user);
+          setEmailRecovery(data.email_recovery !== false);
+        }
+      })
       .catch(() => { if (!signal.aborted) setUser(null); })
       .finally(() => { if (!signal.aborted) setLoading(false); });
     return () => controller.abort();
@@ -25,10 +32,11 @@ export function useAuth() {
   };
 
   const signup = async (email: string, password: string) => {
-    const data = await apiRequest<{ user: User }>("/api/auth/signup", {
+    const data = await apiRequest<{ user: User; recovery_code?: string }>("/api/auth/signup", {
       method: "POST",
       body: JSON.stringify({ email, password }),
     });
+    setRecoveryCode(data.recovery_code);
     setUser(data.user);
   };
 
@@ -37,5 +45,6 @@ export function useAuth() {
     setUser(null);
   };
 
-  return { user, loading, login, signup, logout, clearUser: () => setUser(null) };
+  return { user, loading, login, signup, logout, clearUser: () => setUser(null),
+    emailRecovery, recoveryCode, setRecoveryCode };
 }

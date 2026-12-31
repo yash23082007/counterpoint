@@ -49,7 +49,7 @@ RESET_TTL = 30 * 60
 APP_ORIGIN = os.getenv("APP_ORIGIN", "https://counterpoint-orpin.vercel.app").rstrip("/")
 RESEND_API_KEY = os.getenv("RESEND_API_KEY")
 RESET_FROM = os.getenv("RESET_FROM")
-COOKIE_SECURE = os.getenv("COOKIE_SECURE", "false").lower() == "true"
+COOKIE_SECURE = os.getenv("COOKIE_SECURE", "true" if os.getenv("RENDER") else "false").lower() == "true"
 EMAIL_RE = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
 
 
@@ -421,7 +421,20 @@ async def auth_me(request: Request, response: Response):
     response.headers["Cache-Control"] = "no-store"
     if user:
         response.headers[CSRF_HEADER] = csrf_token(request.cookies[SESSION_COOKIE])
-    return {"user": user}
+    return {"user": user, "email_recovery": bool(RESEND_API_KEY and RESET_FROM)}
+
+
+def recovery_code(db: sqlite3.Connection, user_id: int, response: Response):
+    """Issue a single-use recovery credential when email delivery is disabled."""
+    response.headers["Cache-Control"] = "no-store"
+    if RESEND_API_KEY and RESET_FROM:
+        return {}
+    code = secrets.token_urlsafe(32)
+    db.execute(
+        "INSERT OR REPLACE INTO password_resets(token_hash, user_id, expires_at) VALUES (?, ?, ?)",
+        (hashlib.sha256(code.encode()).hexdigest(), user_id, int(time.time()) + 365 * 86400),
+    )
+    return {"recovery_code": code}
 
 
 @app.post("/api/auth/signup")
@@ -448,13 +461,14 @@ async def signup(req: SignupRequest, request: Request, response: Response):
                 (email, salt.hex(), digest.hex(), int(time.time())),
             )
             user_id = cursor.lastrowid
+            recovery = recovery_code(db, user_id, response)
     except sqlite3.IntegrityError:
         raise HTTPException(
             status_code=409,
             detail="An account with this email already exists. Sign in instead.",
         ) from None
     issue_session(response, user_id)
-    return {"user": {"id": user_id, "email": email}}
+    return {"user": {"id": user_id, "email": email}, **recovery}
 
 
 @app.post("/api/auth/login")
@@ -550,7 +564,7 @@ async def forgot_password(req: RecoveryRequest, request: Request, tasks: Backgro
 
 
 @app.post("/api/auth/reset-password")
-def reset_password(req: ResetRequest, request: Request):
+def reset_password(req: ResetRequest, request: Request, response: Response):
     ip_key = hashlib.sha256(request_ip(request).encode()).hexdigest()
     if not consume_request_limit("reset:" + ip_key, 10, 900):
         raise HTTPException(status_code=429, detail="Too many requests. Try again in 15 minutes.")
@@ -561,14 +575,15 @@ def reset_password(req: ResetRequest, request: Request):
             (digest, int(time.time())),
         ).fetchone()
         if not row:
-            raise HTTPException(status_code=400, detail="This link is invalid or has expired. Request a new link.")
+            raise HTTPException(status_code=400, detail="This recovery code or link is invalid or has expired.")
         salt = secrets.token_bytes(16)
         db.execute(
             "UPDATE users SET password_salt = ?, password_hash = ? WHERE id = ?",
             (salt.hex(), password_digest(req.password, salt).hex(), row["user_id"]),
         )
         db.execute("DELETE FROM sessions WHERE user_id = ?", (row["user_id"],))
-    return {"ok": True}
+        recovery = recovery_code(db, row["user_id"], response)
+    return {"ok": True, **recovery}
 
 
 @app.post("/api/auth/logout")
@@ -784,7 +799,7 @@ class PasswordChangeRequest(BaseModel):
 
 
 @app.post("/api/auth/password")
-async def change_password(req: PasswordChangeRequest, request: Request):
+async def change_password(req: PasswordChangeRequest, request: Request, response: Response):
     user = require_user(request)
     with connect_db() as db:
         row = db.execute(
@@ -817,7 +832,8 @@ async def change_password(req: PasswordChangeRequest, request: Request):
                 "DELETE FROM sessions WHERE user_id = ? AND token_hash != ?",
                 (user["id"], current_hash),
             )
-    return {"ok": True}
+        recovery = recovery_code(db, user["id"], response)
+    return {"ok": True, **recovery}
 
 
 @app.delete("/api/decisions")

@@ -32,7 +32,8 @@ type AppView =
   | "results";
 
 export function App() {
-  const { user, loading, login, signup, logout, clearUser } = useAuth();
+  const { user, loading, login, signup, logout, clearUser,
+    emailRecovery, recoveryCode, setRecoveryCode } = useAuth();
   const { page, navigate } = usePage(loading);
   const [passwordUpdated, setPasswordUpdated] = useState(false);
   const { criteria } = useCriteria(user);
@@ -118,6 +119,19 @@ export function App() {
     navigate(user ? "/" : "/create-account");
   };
   const footer = <SiteFooter navigate={navigate} />;
+  if (recoveryCode) {
+    return (
+      <main className="pub-shell">
+        <section className="pub-info">
+          <h1>Save your recovery code</h1>
+          <p>Store this code in your password manager now. It is shown only once. Anyone with it can reset your password.</p>
+          <code style={{ userSelect: "all", overflowWrap: "anywhere" }}>{recoveryCode}</code>
+          <p>Use it under Forgot password within a year. Changing or resetting your password replaces this code.</p>
+          <button className="start-button" onClick={() => setRecoveryCode(undefined)}>Continue</button>
+        </section>
+      </main>
+    );
+  }
   if (page === "/terms" || page === "/privacy" || page === "/contact") {
     return (
       <>
@@ -143,7 +157,9 @@ export function App() {
           onBack={back}
           onExploreSample={explore}
           passwordUpdated={passwordUpdated}
-          onReset={() => {
+          emailRecovery={emailRecovery}
+          onReset={(code) => {
+            setRecoveryCode(code);
             clearUser();
             setView("overview");
             setCurrentResult(null);
@@ -242,7 +258,7 @@ export function App() {
         )}
 
         {view === "account" && (
-          <AccountView user={user} onDeleted={() => void logout()} />
+          <AccountView user={user} onRecoveryCode={setRecoveryCode} onDeleted={clearUser} />
         )}
 
         {view === "form" && (

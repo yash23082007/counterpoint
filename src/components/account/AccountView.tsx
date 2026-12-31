@@ -7,9 +7,10 @@ import { useTheme } from "../../hooks/useTheme";
 interface AccountViewProps {
   user: User;
   onDeleted: () => void;
+  onRecoveryCode: (code?: string) => void;
 }
 
-export function AccountView({ user, onDeleted }: AccountViewProps) {
+export function AccountView({ user, onDeleted, onRecoveryCode }: AccountViewProps) {
   const { theme, setTheme } = useTheme();
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
@@ -44,7 +45,7 @@ export function AccountView({ user, onDeleted }: AccountViewProps) {
     }
     setPasswordBusy(true);
     try {
-      await apiRequest("/api/auth/password", {
+      const data = await apiRequest<{ recovery_code?: string }>("/api/auth/password", {
         method: "POST",
         body: JSON.stringify({
           current_password: currentPassword,
@@ -52,6 +53,7 @@ export function AccountView({ user, onDeleted }: AccountViewProps) {
         }),
       });
       setPasswordMsg({ ok: true, text: "Password updated. Other sessions were signed out." });
+      onRecoveryCode(data.recovery_code);
       setCurrentPassword("");
       setNewPassword("");
       setConfirmPassword("");
