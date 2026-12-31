@@ -105,10 +105,12 @@ export function OptionsInput({
         </button>
       </div>
 
+      {!showFramingDialog && framingError && <p className="form-error" role="alert">{framingError}</p>}
       {showFramingDialog && (
         <dialog open className="frame-dialog">
           <div className="dialog-card">
             <button
+              type="button"
               className="dialog-close"
               onClick={() => setShowFramingDialog(false)}
               aria-label="Close"
@@ -146,6 +148,7 @@ export function OptionsInput({
               <button
                 type="button"
                 className="save-button"
+                disabled={framingLoading}
                 onClick={handleUseOptions}
               >
                 Use these options

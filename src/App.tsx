@@ -36,7 +36,7 @@ export function App() {
     emailRecovery, recoveryCode, setRecoveryCode } = useAuth();
   const { page, navigate } = usePage(loading);
   const [passwordUpdated, setPasswordUpdated] = useState(false);
-  const { criteria } = useCriteria(user);
+  const { criteria, setCriteria } = useCriteria(user);
   const { stages, error, isStreaming, startStream, cancelStream } =
     useWorkflowStream();
   const [view, setView] = useState<AppView>("overview");
@@ -77,7 +77,13 @@ export function App() {
       );
 
       if (analysisResult) {
-        setCurrentResult(analysisResult);
+        // The streaming API returns the analysis without repeating the input fields.
+        setCurrentResult({
+          ...analysisResult,
+          topic: analysisResult.topic ?? data.topic,
+          criteria: analysisResult.criteria ?? data.criteria,
+        });
+        if (user) sessionStorage.removeItem("counterpoint-draft-" + user.id);
         setView("results");
       }
     } catch (err) {
@@ -281,6 +287,8 @@ export function App() {
             <DecisionForm
               user={user}
               criteria={criteria}
+              onCriteria={setCriteria}
+              onOpenDecision={handleOpenDecision}
               onSubmit={handleDecisionSubmit}
             />
           </>
@@ -314,7 +322,7 @@ export function App() {
         )}
 
         {view === "results" && currentResult && (
-          <ResultsBrief decision={currentResult} />
+          <ResultsBrief decision={currentResult} onNewDecision={handleNewDecision} />
         )}
         {footer}
       </main>

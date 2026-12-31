@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { FormEvent } from "react";
-import type { User } from "../../types";
+import type { Decision, User } from "../../types";
 import { useDraft } from "../../hooks/useDraft";
 import { TopicInput } from "./TopicInput";
 import { OptionsInput } from "./OptionsInput";
@@ -12,6 +12,8 @@ import { QuotaDisplay } from "./QuotaDisplay";
 interface DecisionFormProps {
   user: User;
   criteria: string[];
+  onCriteria: (criteria: string[]) => void;
+  onOpenDecision: (decision: Decision) => void;
   onSubmit: (data: DecisionSubmitData) => void;
 }
 
@@ -29,7 +31,9 @@ export interface DecisionSubmitData {
 
 type SetupMode = "quick" | "full";
 
-export function DecisionForm({ user, criteria, onSubmit }: DecisionFormProps) {
+export function DecisionForm({ user, criteria, onCriteria, onOpenDecision, onSubmit }: DecisionFormProps) {
+  const [editing, setEditing] = useState<string | null>(null);
+  const [criteriaError, setCriteriaError] = useState("");
   const { draft, saveDraft } = useDraft(user);
   const [mode, setMode] = useState<SetupMode>("quick");
   const [error, setError] = useState("");
@@ -63,6 +67,10 @@ export function DecisionForm({ user, criteria, onSubmit }: DecisionFormProps) {
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
     setError("");
+    if (editing !== null) {
+      setCriteriaError("Save or cancel your criteria edits before starting.");
+      return;
+    }
 
     const topic = draft.topic.trim();
     if (topic.length < 12) {
@@ -80,8 +88,8 @@ export function DecisionForm({ user, criteria, onSubmit }: DecisionFormProps) {
       .map((line) => line.trim())
       .filter(Boolean);
 
-    if (optionLines.length === 1) {
-      setError("Add at least two distinct options, or leave the options blank.");
+    if (optionLines.length === 1 || optionLines.length > 5 || optionLines.some(line => line.length > 100)) {
+      setError("Add 2–5 options of up to 100 characters each, or leave them blank.");
       return;
     }
 
@@ -125,24 +133,16 @@ export function DecisionForm({ user, criteria, onSubmit }: DecisionFormProps) {
       <div className="decision-prompts">
         <span>START WITH A COMMON CHOICE</span>
         <div>
-          <button type="button" data-template="career">
-            A career move
-          </button>
-          <button type="button" data-template="home">
-            Where to live
-          </button>
-          <button type="button" data-template="money">
-            Buy or wait
-          </button>
-          <button type="button" data-template="work">
-            Work priority
-          </button>
-          <button type="button" data-template="study">
-            Study path
-          </button>
-          <button type="button" data-template="unsure">
-            Not sure yet
-          </button>
+          {[
+            ["A career move", "Should I switch jobs or stay in my current role?"],
+            ["Where to live", "Should I move closer to work or keep my current home?"],
+            ["Buy or wait", "Should I buy a new laptop now or wait six months?"],
+            ["Work priority", "Should our team fix existing issues or build a new feature?"],
+            ["Study path", "Should I pursue a master's degree or enter the workforce?"],
+            ["Not sure yet", "Should I commit now or run a small experiment first?"],
+          ].map(([label, topic]) => (
+            <button key={label} type="button" onClick={() => handleTopicChange(topic)}>{label}</button>
+          ))}
         </div>
       </div>
 
@@ -173,6 +173,7 @@ export function DecisionForm({ user, criteria, onSubmit }: DecisionFormProps) {
           value={draft.topic}
           onChange={handleTopicChange}
           userId={user.id}
+          onOpenDecision={onOpenDecision}
         />
 
         <OptionsInput
@@ -227,8 +228,34 @@ export function DecisionForm({ user, criteria, onSubmit }: DecisionFormProps) {
             <span className="step-number">02</span>
             <h2>What matters most?</h2>
           </div>
-          <span className="criteria-hint">Edit criteria in the sidebar</span>
+          {editing === null && <button type="button" className="text-btn"
+            onClick={() => setEditing(criteria.join("\n"))}>Edit criteria</button>}
         </div>
+
+        {editing !== null && (
+          <div className="decision-setup">
+            <label className="field-label" htmlFor="edit-criteria">Criteria, one per line</label>
+            <textarea id="edit-criteria" rows={5} value={editing} onChange={e => setEditing(e.target.value)} />
+            {criteriaError && <p role="alert" className="form-error">{criteriaError}</p>}
+            <div className="dialog-actions">
+              <button type="button" className="cancel-button" onClick={() => {
+                setEditing(null);
+                setCriteriaError("");
+              }}>Cancel</button>
+              <button type="button" className="save-button" onClick={() => {
+                const lines = editing.split("\n").map(line => line.trim()).filter(Boolean);
+                if (!lines.length || lines.length > 8 || lines.some(line => line.length > 100) ||
+                    new Set(lines.map(line => line.toLowerCase())).size !== lines.length) {
+                  setCriteriaError("Use 1–8 distinct criteria of up to 100 characters each.");
+                  return;
+                }
+                onCriteria(lines);
+                setEditing(null);
+                setCriteriaError("");
+              }}>Save criteria</button>
+            </div>
+          </div>
+        )}
 
         <CriteriaWeightSelector
           criteria={criteria}

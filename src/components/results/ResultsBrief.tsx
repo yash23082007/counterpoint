@@ -10,6 +10,7 @@ import { AgentLoopPanel } from "./AgentLoopPanel";
 
 interface ResultsBriefProps {
   decision: Decision;
+  onNewDecision: () => void;
 }
 
 type ResultsTab =
@@ -21,7 +22,7 @@ type ResultsTab =
   | "scenario"
   | "timeline";
 
-export function ResultsBrief({ decision: initialDecision }: ResultsBriefProps) {
+export function ResultsBrief({ decision: initialDecision, onNewDecision }: ResultsBriefProps) {
   const [decision, setDecision] = useState(initialDecision);
   const [tab, setTab] = useState<ResultsTab>("brief");
 
@@ -201,7 +202,7 @@ export function ResultsBrief({ decision: initialDecision }: ResultsBriefProps) {
             <button
               type="button"
               className="secondary-button"
-              onClick={() => window.location.reload()}
+              onClick={onNewDecision}
             >
               Start new decision
             </button>

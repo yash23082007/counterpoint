@@ -33,10 +33,15 @@ export function useCriteria(user: User | null) {
   };
 
   useEffect(() => {
-    if (!criteriaKey) return;
+    if (!criteriaKey) {
+      setCriteriaState(DEFAULT_CRITERIA);
+      return;
+    }
     
     const saved = localStorage.getItem(criteriaKey);
-    if (saved) {
+    if (!saved) {
+      setCriteriaState(DEFAULT_CRITERIA);
+    } else {
       try {
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed) && parsed.length > 0) {

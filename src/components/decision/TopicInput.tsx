@@ -1,11 +1,13 @@
 import { useState, useEffect, useRef } from "react";
 import type { ChangeEvent } from "react";
 import { apiRequest } from "../../lib/api";
+import type { Decision } from "../../types";
 
 interface TopicInputProps {
   value: string;
   onChange: (value: string) => void;
   userId: number | null;
+  onOpenDecision: (decision: Decision) => void;
 }
 
 interface RelatedMatch {
@@ -14,19 +16,21 @@ interface RelatedMatch {
   similarity: number;
 }
 
-export function TopicInput({ value, onChange, userId }: TopicInputProps) {
+export function TopicInput({ value, onChange, userId, onOpenDecision }: TopicInputProps) {
+  const [openError, setOpenError] = useState("");
   const [relatedMatches, setRelatedMatches] = useState<RelatedMatch[]>([]);
   const [showRelated, setShowRelated] = useState(false);
   const timerRef = useRef<number | undefined>(undefined);
   const versionRef = useRef(0);
 
   useEffect(() => {
+    setShowRelated(false);
+    setOpenError("");
+    const version = ++versionRef.current;
     if (!userId || value.trim().length < 12) {
-      setShowRelated(false);
       return;
     }
 
-    const version = ++versionRef.current;
     window.clearTimeout(timerRef.current);
 
     timerRef.current = window.setTimeout(async () => {
@@ -76,15 +80,19 @@ export function TopicInput({ value, onChange, userId }: TopicInputProps) {
               key={match.id}
               type="button"
               data-related={match.id}
-              onClick={() => {
-                // Will be handled by parent to open decision
-                console.log("Open decision", match.id);
+              onClick={async () => {
+                try {
+                  onOpenDecision(await apiRequest<Decision>("/api/decisions/" + match.id));
+                } catch {
+                  setOpenError("Could not open that saved decision.");
+                }
               }}
             >
               {match.topic} <span>→</span>
             </button>
           ))}
           <small>Matched by shared words in your saved topics.</small>
+          {openError && <p role="alert">{openError}</p>}
         </div>
       )}
       <div className="input-meta">

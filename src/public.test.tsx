@@ -109,6 +109,33 @@ it("signs in to the workspace using the app's session state", async () => {
   expect(api.mock.calls.filter(([url]) => url === "/api/auth/me")).toHaveLength(1);
 });
 
+it("keeps submitted criteria and topic in streamed briefs and opens a clean next decision", async () => {
+  history.replaceState(null, "", "/create-account");
+  const visitor = userEvent.setup();
+  render(<App />);
+  fireEvent.change(await screen.findByLabelText("Email address"), { target: { value: "visitor@example.org" } });
+  for (const label of ["Password", "Confirm password"]) {
+    fireEvent.change(screen.getByLabelText(label), { target: { value: "example-password" } });
+  }
+  await visitor.click(screen.getByRole("button", { name: "Create account" }));
+  await visitor.click(await screen.findByText("Study path"));
+  await visitor.click(screen.getByText("Edit criteria"));
+  fireEvent.change(screen.getByLabelText("Criteria, one per line"), { target: { value: "Time\nCost" } });
+  await visitor.click(screen.getByText("Save criteria"));
+  const data = { id: 3, created_at: 1700000000, options: ["Study", "Work"], verdict: "Study",
+    scorecard: [{ option: "Study", criterion: "Time", score: 4, reasoning: "Flexible", sources: [] }] };
+  api.mockResolvedValueOnce(new Response(JSON.stringify({ type: "result", data }) + "\n",
+    { headers: { "Content-Type": "application/x-ndjson" } }));
+  await visitor.click(screen.getByText("Start the debate"));
+  expect(await screen.findByRole("heading", { name: /Should I pursue a master's/ })).toBeVisible();
+  await visitor.click(screen.getByText("Weighted scorecard"));
+  expect(screen.getByRole("columnheader", { name: "Time" })).toBeVisible();
+  await visitor.click(screen.getByText("Executive brief"));
+  await visitor.click(screen.getByText("Start new decision"));
+  expect(await screen.findByLabelText(/Describe the decision/)).toHaveValue("");
+  localStorage.clear();
+});
+
 it("shows a single-use replacement code after offline recovery and clears it on continue", async () => {
   history.replaceState(null, "", "/forgot-password");
   const visitor = userEvent.setup();
