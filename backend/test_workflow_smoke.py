@@ -21,6 +21,63 @@ import main as api  # noqa: E402
 
 
 class WorkflowSmokeTest(unittest.TestCase):
+    def test_password_recovery(self):
+        import httpx
+
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch.object(api, "DB_PATH", str(Path(directory) / "recovery.db")),
+            patch.object(api, "RESET_FROM", "reset@example.org"),
+            patch.object(api, "RESEND_API_KEY", "test"),
+            patch.object(api, "APP_ORIGIN", "https://app.example.org"),
+            patch.object(httpx.AsyncClient, "post") as mail,
+            TestClient(api.app) as client,
+        ):
+            api.initialize_db()
+            mail.return_value = httpx.Response(200, request=httpx.Request("POST", "https://example.org"))
+            email = "recover@example.org"
+            original = {"email": email, "password": "example-original"}
+            self.assertEqual(client.post("/api/auth/signup", json=original).status_code, 200)
+            forgot = "/api/auth/forgot-password"
+            reset = "/api/auth/reset-password"
+            unknown = client.post(forgot, json={"email": "unknown@example.org"})
+            self.assertEqual(unknown.status_code, 200)
+            mail.assert_not_called()
+
+            def request_link():
+                response = client.post(forgot, json={"email": email.upper()})
+                self.assertEqual(response.json(), unknown.json())
+                message = mail.call_args.kwargs["json"]
+                self.assertEqual(message["to"], [email])
+                link = message["text"].splitlines()[2]
+                self.assertTrue(link.startswith("https://app.example.org/reset-password#token="))
+                token = link.split("#token=")[1]
+                self.assertNotIn(token, response.text)
+                with api.connect_db() as db:
+                    stored = db.execute("SELECT token_hash FROM password_resets").fetchone()[0]
+                    self.assertEqual(stored, api.hashlib.sha256(token.encode()).hexdigest())
+                return {"token": token, "password": "example-new-password"}
+
+            expired = request_link()
+            with api.connect_db() as db:
+                db.execute("UPDATE password_resets SET expires_at = 0")
+            self.assertEqual(client.post(reset, json=expired).status_code, 400)
+            replaced = request_link()
+            valid = request_link()
+            self.assertEqual(client.post(reset, json=replaced).status_code, 400)
+            self.assertEqual(client.post(reset, json={**valid, "password": "short"}).status_code, 422)
+            self.assertIsNotNone(client.get("/api/auth/me").json()["user"])
+            self.assertEqual(client.post(reset, json=valid).status_code, 200)
+            self.assertIsNone(client.get("/api/auth/me").json()["user"])
+            self.assertEqual(client.post(reset, json=valid).status_code, 400)
+            self.assertEqual(client.post("/api/auth/login", json=original).status_code, 401)
+            updated = {"email": email, "password": valid["password"]}
+            self.assertEqual(client.post("/api/auth/login", json=updated).status_code, 200)
+            self.assertEqual(client.post(forgot, json={"email": email}).json(), unknown.json())
+            self.assertEqual(mail.call_count, 3)
+            with patch.object(api, "RESEND_API_KEY", None):
+                self.assertEqual(client.post(forgot, json={"email": email}).status_code, 503)
+
     def test_streamed_research_focus_and_followup(self):
         queries = []
 

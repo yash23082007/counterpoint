@@ -25,3 +25,9 @@ services:
         sync: false
       - key: TAVILY_API_KEY
         sync: false
+      - key: APP_ORIGIN
+        value: https://counterpoint-orpin.vercel.app
+      - key: RESEND_API_KEY
+        sync: false
+      - key: RESET_FROM
+        sync: false

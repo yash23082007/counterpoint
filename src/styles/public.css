@@ -1,7 +1,7 @@
 /* Public pages: landing, sample brief — Stitch "Contemporary Editorial" system */
 
 .pub-shell {
-  min-height: 100vh;
+  min-height: calc(100vh - 94px);
   background: var(--page);
   color: var(--ink);
 }
@@ -442,6 +442,85 @@
   margin: 0;
 }
 
+.pub-live {
+  grid-template-columns: minmax(260px, 1fr) minmax(0, 2fr);
+  gap: 32px;
+}
+
+.pub-weights-head, .pub-footer nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+
+.pub-weights h3 {
+  margin: 0;
+  font: 400 26px/1.15 var(--serif);
+}
+
+.pub-weights p, .pub-auth-card form p, .pub-auth-card small {
+  font: 400 13px/1.5 var(--sans);
+  color: var(--muted);
+  margin: 6px 0 0;
+}
+
+.pub-weights label {
+  display: grid;
+  align-items: center;
+  grid-template-columns: 1fr auto;
+  column-gap: 10px;
+  font-size: 13px;
+  font-weight: 500;
+  margin-top: 14px;
+  cursor: pointer;
+}
+
+.pub-weights .pub-num, .pub-weights button, .pub-info a {
+  color: var(--primary);
+  font-weight: 600;
+}
+
+.pub-weights input {
+  margin: 0;
+  accent-color: var(--primary);
+  cursor: pointer;
+}
+
+.pub-weights input[type="range"] {
+  grid-column: 1 / -1;
+  height: 26px;
+  width: 100%;
+}
+
+.pub-weights .pub-what-if {
+  grid-template-columns: auto 1fr;
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+}
+
+.pub-live-results {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+
+.pub-live .pub-verdict-card {
+  width: 100%;
+}
+
+.pub-live .pub-score-table :is(td, th) {
+  padding: 13px 9px;
+}
+
+.pub-score-total td[data-leader="true"] {
+  color: var(--green-strong);
+  background: var(--evidence-bg);
+  box-shadow: inset 0 -2px var(--green);
+}
+
 .pub-debate-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -565,6 +644,7 @@
 
 /* Footer */
 .pub-footer {
+  border-top: 1px solid var(--line);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -577,16 +657,34 @@
   flex-wrap: wrap;
 }
 
+.pub-info {
+  max-width: 730px;
+  padding: 48px 24px 72px;
+  margin: 0 auto;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+
+.pub-info h2 {
+  font: 400 26px/1.2 var(--serif);
+  margin: 32px 0 8px;
+}
+
+.pub-info p {
+  color: var(--muted);
+  margin: 12px 0;
+}
+
 /* Overlay dialog */
 .pub-overlay {
-  position: fixed;
-  inset: 0;
-  background: rgba(0, 0, 0, 0.55);
-  display: grid;
-  place-items: center;
-  padding: 24px;
-  z-index: 100;
+  width: min(560px, calc(100% - 32px));
+  max-height: calc(100dvh - 32px);
+  color: var(--ink);
+  border-radius: 6px;
 }
+
+.pub-overlay::backdrop { background: rgba(0, 0, 0, 0.55); }
+body:has(.pub-overlay[open]) { overflow: hidden; }
 
 .pub-overlay-card {
   width: min(560px, 100%);
@@ -891,8 +989,9 @@
     grid-template-columns: 1fr 1fr;
   }
   .pub-tab-panel {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
+  .pub-live .pub-verdict-card { order: -1; }
   .pub-stages {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -900,7 +999,7 @@
     grid-template-columns: 1fr;
   }
   .pub-sample-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .pub-options {
     grid-template-columns: 1fr;
@@ -917,7 +1016,14 @@
   .pub-header {
     padding: 16px 20px;
     gap: 14px;
+    flex-wrap: wrap;
   }
+  .pub-tab-panel { padding: 18px; }
+  .pub-tag { white-space: normal; }
+  .pub-info-banner, .pub-overlay-foot { flex-wrap: wrap; }
+  .pub-info-banner .pub-mono { width: 100%; }
+  .pub-overlay-card { padding: 18px; }
+  .pub-auth .pub-header-actions .pub-link { display: none; }
   .pub-header-actions .pub-btn {
     display: none;
   }
@@ -1025,6 +1131,15 @@
   padding: 24px;
 }
 
+.pub-auth-card .auth-field {
+  display: grid;
+  gap: 7px;
+}
+
+.pub-auth-card form h2 { margin: 0; }
+.pub-auth-card form .pub-link { align-self: flex-start; color: var(--primary); }
+.pub-auth-card small { margin: 0; }
+
 .pub-auth-card label {
   display: flex;
   flex-direction: column;
@@ -1055,12 +1170,12 @@
 }
 
 .pub-auth-card .auth-input-wrap input {
-  padding-right: 52px;
+  padding-right: 84px;
 }
 
 .pub-auth-card .password-toggle {
   position: absolute;
-  right: 8px;
+  right: 30px;
   top: 50%;
   transform: translateY(-50%);
   background: none;
@@ -1117,7 +1232,9 @@
   }
   .pub-auth-identity {
     position: static;
+    order: 1;
   }
+  .pub-auth-card-wrap { justify-self: center; }
   .pub-auth-image-card img {
     height: 200px;
   }

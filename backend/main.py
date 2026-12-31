@@ -16,7 +16,7 @@ from typing import Literal
 
 import httpx
 from dotenv import load_dotenv
-from fastapi import FastAPI, File, HTTPException, Request, Response, UploadFile
+from fastapi import BackgroundTasks, FastAPI, File, HTTPException, Request, Response, UploadFile
 from pydantic import BaseModel, Field
 
 from providers import (
@@ -45,6 +45,10 @@ DB_PATH = os.getenv(
 )
 SESSION_COOKIE = "counterpoint_session"
 SESSION_TTL = 60 * 60 * 24 * 7
+RESET_TTL = 30 * 60
+APP_ORIGIN = os.getenv("APP_ORIGIN", "https://counterpoint-orpin.vercel.app").rstrip("/")
+RESEND_API_KEY = os.getenv("RESEND_API_KEY")
+RESET_FROM = os.getenv("RESET_FROM")
 COOKIE_SECURE = os.getenv("COOKIE_SECURE", "false").lower() == "true"
 EMAIL_RE = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
 
@@ -92,6 +96,11 @@ def initialize_db():
                 created_at INTEGER NOT NULL
             );
             CREATE INDEX IF NOT EXISTS sessions_expiry ON sessions(expires_at);
+            CREATE TABLE IF NOT EXISTS password_resets (
+                token_hash TEXT PRIMARY KEY,
+                user_id INTEGER NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
+                expires_at INTEGER NOT NULL
+            );
             CREATE TABLE IF NOT EXISTS decisions (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -476,6 +485,92 @@ async def login(req: LoginRequest, request: Request, response: Response):
     return {"user": {"id": row["id"], "email": row["email"]}}
 
 
+class RecoveryRequest(BaseModel):
+    email: str = Field(min_length=3, max_length=254)
+
+
+class ResetRequest(BaseModel):
+    token: str = Field(pattern=r"^[A-Za-z0-9_-]{43}$")
+    password: str = Field(min_length=12, max_length=128)
+
+
+async def send_reset_link(email: str):
+    # Look up the account after returning the same response to every requester.
+    token = secrets.token_urlsafe(32)
+    digest = hashlib.sha256(token.encode()).hexdigest()
+    now = int(time.time())
+    with connect_db() as db:
+        db.execute("DELETE FROM password_resets WHERE expires_at <= ?", (now,))
+        inserted = db.execute(
+            """INSERT OR REPLACE INTO password_resets(token_hash, user_id, expires_at)
+               SELECT ?, id, ? FROM users WHERE email = ?""",
+            (digest, now + RESET_TTL, email),
+        )
+        if not inserted.rowcount:
+            return
+
+    # A fragment keeps the bearer token out of origin and proxy request logs.
+    link = f"{APP_ORIGIN}/reset-password#token={token}"
+    try:
+        async with httpx.AsyncClient(timeout=10) as client:
+            response = await client.post(
+                "https://api.resend.com/emails",
+                headers={"Authorization": f"Bearer {RESEND_API_KEY}"},
+                json={
+                    "from": RESET_FROM,
+                    "to": [email],
+                    "subject": "Reset your Counterpoint password",
+                    "text": (
+                        f"Choose a new password within {RESET_TTL // 60} minutes:\n\n{link}\n\n"
+                        "This link works once. If you did not request it, ignore this email."
+                    ),
+                },
+            )
+            response.raise_for_status()
+    except httpx.HTTPError:
+        logger.error("Password reset email delivery failed")
+        with connect_db() as db:
+            db.execute("DELETE FROM password_resets WHERE token_hash = ?", (digest,))
+
+
+@app.post("/api/auth/forgot-password")
+async def forgot_password(req: RecoveryRequest, request: Request, tasks: BackgroundTasks):
+    email = req.email.strip().lower()
+    if not EMAIL_RE.fullmatch(email) or any(char in email for char in ",;<>"):
+        raise HTTPException(status_code=422, detail="Enter a valid email address.")
+    if not RESEND_API_KEY or not RESET_FROM:
+        raise HTTPException(status_code=503, detail="Password recovery is unavailable. Please contact support.")
+    ip_key = hashlib.sha256(request_ip(request).encode()).hexdigest()
+    email_key = hashlib.sha256(email.encode()).hexdigest()
+    if not consume_request_limit("forgot-ip:" + ip_key, 10, 900):
+        raise HTTPException(status_code=429, detail="Too many requests. Try again in 15 minutes.")
+    if consume_request_limit("forgot-email:" + email_key, 3, 900):
+        tasks.add_task(send_reset_link, email)
+    return {"ok": True}
+
+
+@app.post("/api/auth/reset-password")
+def reset_password(req: ResetRequest, request: Request):
+    ip_key = hashlib.sha256(request_ip(request).encode()).hexdigest()
+    if not consume_request_limit("reset:" + ip_key, 10, 900):
+        raise HTTPException(status_code=429, detail="Too many requests. Try again in 15 minutes.")
+    digest = hashlib.sha256(req.token.encode()).hexdigest()
+    with connect_db() as db:
+        row = db.execute(
+            "DELETE FROM password_resets WHERE token_hash = ? AND expires_at > ? RETURNING user_id",
+            (digest, int(time.time())),
+        ).fetchone()
+        if not row:
+            raise HTTPException(status_code=400, detail="This link is invalid or has expired. Request a new link.")
+        salt = secrets.token_bytes(16)
+        db.execute(
+            "UPDATE users SET password_salt = ?, password_hash = ? WHERE id = ?",
+            (salt.hex(), password_digest(req.password, salt).hex(), row["user_id"]),
+        )
+        db.execute("DELETE FROM sessions WHERE user_id = ?", (row["user_id"],))
+    return {"ok": True}
+
+
 @app.post("/api/auth/logout")
 async def logout(request: Request, response: Response):
     token = request.cookies.get(SESSION_COOKIE)
@@ -706,6 +801,7 @@ async def change_password(req: PasswordChangeRequest, request: Request):
                 status_code=401, detail="Current password is incorrect."
             )
         new_salt = secrets.token_bytes(16)
+        db.execute("DELETE FROM password_resets WHERE user_id = ?", (user["id"],))
         db.execute(
             "UPDATE users SET password_salt = ?, password_hash = ? WHERE id = ?",
             (

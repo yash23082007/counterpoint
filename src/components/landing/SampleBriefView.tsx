@@ -13,12 +13,14 @@ import {
 import "../../styles/public.css";
 
 interface SampleBriefViewProps {
+  signedIn: boolean;
   onBack: () => void;
   onStartDecision: () => void;
   onSignIn: () => void;
 }
 
 export function SampleBriefView({
+  signedIn,
   onBack,
   onStartDecision,
   onSignIn,
@@ -30,7 +32,7 @@ export function SampleBriefView({
         <div className="pub-header-actions">
           <ThemeToggle className="pub-theme" />
           <button type="button" className="pub-link" onClick={onSignIn}>
-            Sign in
+            {signedIn ? "Workspace" : "Sign in"}
           </button>
           <button
             type="button"
@@ -70,8 +72,7 @@ export function SampleBriefView({
               <div className="pub-rec-head">
                 <span className="pub-label">Model recommendation</span>
                 <span className="pub-confidence">
-                  Estimated confidence: {sampleRecommendation.confidence} (
-                  {sampleRecommendation.confidenceLabel})
+                  {sampleRecommendation.confidenceLabel} confidence · 2 open questions
                 </span>
               </div>
               <h2 className="pub-serif-title">{sampleRecommendation.headline}</h2>
@@ -86,7 +87,7 @@ export function SampleBriefView({
                   ))}
                 </ul>
                 <p className="pub-uncertainty">
-                  Uncertainty note: {sampleRecommendation.uncertainty}
+                  {sampleRecommendation.uncertainty}
                 </p>
               </div>
             </section>
@@ -94,12 +95,12 @@ export function SampleBriefView({
             <section className="pub-card">
               <span className="pub-label">Competing options evaluated</span>
               <div className="pub-options">
-                {sampleOptions.map((opt) => (
+                {sampleOptions.map((opt, i) => (
                   <div key={opt.letter} className="pub-option">
                     <div className="pub-option-head">
                       <span className="pub-option-letter">Option {opt.letter}</span>
                       <span className="pub-option-score pub-num">
-                        {opt.score} / 5.00
+                        {sampleScorecard.totals[i]} / 5.00
                       </span>
                     </div>
                     <h3>{opt.name}</h3>
@@ -145,7 +146,7 @@ export function SampleBriefView({
                     <tr>
                       <th>Criterion</th>
                       <th>Weight</th>
-                      {sampleScorecard.criteria.map((c) => (
+                      {sampleScorecard.options.map((c) => (
                         <th key={c}>{c}</th>
                       ))}
                     </tr>
@@ -154,7 +155,7 @@ export function SampleBriefView({
                     {sampleScorecard.rows.map((row) => (
                       <tr key={row.criterion}>
                         <td>{row.criterion}</td>
-                        <td className="pub-num">{row.weight}</td>
+                        <td className="pub-num">{row.weight}%</td>
                         {row.scores.map((score, i) => (
                           <td key={i} className="pub-num">
                             {score.toFixed(1)}
@@ -189,7 +190,7 @@ export function SampleBriefView({
               </div>
             </div>
             <div className="pub-side-card pub-cta-card">
-              <h3>Your decision deserves the same rigor.</h3>
+              <h3>Your decision deserves the same rigour.</h3>
               <p>
                 Counterpoint runs this seven-stage workflow on your real
                 options with live, provenance-checked sources.
@@ -206,10 +207,6 @@ export function SampleBriefView({
         </div>
       </main>
 
-      <footer className="pub-footer">
-        <span>Counterpoint — The Art of Better Decisions</span>
-        <span>Sample content is illustrative · No personal data used</span>
-      </footer>
     </div>
   );
 }

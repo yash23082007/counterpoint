@@ -328,6 +328,9 @@ kbd {
 }
 
 .theme-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   background: var(--paper);
   border: 1px solid var(--line);
   color: var(--ink);
@@ -743,6 +746,7 @@ textarea#topic {
 }
 
 .start-button {
+  position: relative;
   width: 100%;
   height: 48px;
   background: var(--primary);

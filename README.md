@@ -150,6 +150,8 @@ Open the local URL printed by Vite. During development, Vite proxies `/api` requ
 
 ### Frontend — Vercel
 
+Set `VITE_SUPPORT_EMAIL` to a public support mailbox before building. Without it the Contact page links to the maintainer’s GitHub profile. Review the Terms and Privacy pages against your deployment before publishing.
+
 The Vercel configuration builds the Vite app with `npm run build`. `vercel.json` rewrites `/api/*` to the deployed Render API; update the destination if the API URL changes.
 
 ### API — Render
@@ -160,7 +162,11 @@ The Vercel configuration builds the Vite app with `npm run build`. `vercel.json`
 GROQ_API_KEY
 GEMINI_API_KEY
 TAVILY_API_KEY
+RESEND_API_KEY
+RESET_FROM
 ```
+
+Password recovery uses [Resend](https://resend.com/docs/api-reference/emails/send-email). Set `RESET_FROM` to a verified sender address and `APP_ORIGIN` to the trusted public HTTPS frontend origin (locally, `http://localhost:5173`). Disable link tracking for recovery mail. The API returns a service-unavailable error if the sender or API key is missing. Each link expires after 30 minutes, and requesting a new link replaces the previous one. Redeeming a link signs out all sessions for that account.
 
 The blueprint sets `DATABASE_PATH=/var/data/counterpoint.db` and `COOKIE_SECURE=true`, and mounts a persistent disk for SQLite. Keep that disk private and back it up securely because it contains account emails, decision context, generated analyses, and outcome notes.
 

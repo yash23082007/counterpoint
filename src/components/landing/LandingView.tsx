@@ -1,10 +1,9 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { SampleScorecard } from "./SampleScorecard";
 import heroImage from "../../assets/landing-hero.png";
 import { ThemeToggle } from "../common/ThemeToggle";
 import {
   sampleDebate,
-  sampleRecommendation,
-  sampleScorecard,
   sampleTopic,
   sampleTriggers,
   workflowStages,
@@ -40,12 +39,13 @@ function FulcrumMark({ className = "" }: { className?: string }) {
 export function FulcrumLogo({ onClick }: { onClick?: () => void }) {
   return (
     <a
-      href="#top"
+      href={onClick ? "/" : "#top"}
       className="pub-brand"
       onClick={(e) => {
+        if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
         e.preventDefault();
-        onClick?.();
-        window.scrollTo({ top: 0, behavior: "smooth" });
+        if (onClick) onClick();
+        else window.scrollTo({ top: 0, behavior: "smooth" });
       }}
     >
       <FulcrumMark className="pub-brand-mark" />
@@ -67,7 +67,7 @@ export function LandingView({
   onExploreSample,
 }: LandingViewProps) {
   const [tab, setTab] = useState<"score" | "debate" | "triggers">("score");
-  const [overlayOpen, setOverlayOpen] = useState(false);
+  const overlay = useRef<HTMLDialogElement>(null);
 
   return (
     <div className="pub-shell" id="top">
@@ -157,9 +157,9 @@ export function LandingView({
             </svg>
             <figcaption className="pub-hero-caption">
               <span>Opposing perspectives, weighed</span>
-              <button type="button" onClick={() => setOverlayOpen(true)}>
+              <button type="button" onClick={() => overlay.current?.showModal()}>
                 <span aria-hidden="true">◈</span>
-                <span>7-stage overlay</span>
+                <span>Advocacy vs opposition</span>
               </button>
             </figcaption>
           </figure>
@@ -205,52 +205,9 @@ export function LandingView({
               ))}
             </div>
 
-            {tab === "score" && (
-              <div className="pub-tab-panel" role="tabpanel">
-                <div className="pub-score-table-wrap">
-                  <table className="pub-score-table">
-                    <thead>
-                      <tr>
-                        <th>Criterion</th>
-                        <th>Weight</th>
-                        {sampleScorecard.criteria.map((c) => (
-                          <th key={c}>{c}</th>
-                        ))}
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {sampleScorecard.rows.map((row) => (
-                        <tr key={row.criterion}>
-                          <td>{row.criterion}</td>
-                          <td className="pub-num">{row.weight}</td>
-                          {row.scores.map((score, i) => (
-                            <td key={i} className="pub-num">
-                              {score.toFixed(1)} / 5.0
-                            </td>
-                          ))}
-                        </tr>
-                      ))}
-                      <tr className="pub-score-total">
-                        <td>Weighted total</td>
-                        <td className="pub-num">100%</td>
-                        {sampleScorecard.totals.map((t, i) => (
-                          <td key={i} className="pub-num">
-                            {t} / 5.00
-                          </td>
-                        ))}
-                      </tr>
-                    </tbody>
-                  </table>
-                </div>
-                <aside className="pub-verdict-card">
-                  <span className="pub-verdict-tag">
-                    Model judgement · {sampleRecommendation.confidenceLabel} confidence
-                  </span>
-                  <h3>{sampleRecommendation.headline}</h3>
-                  <p>{sampleRecommendation.rationale}</p>
-                </aside>
-              </div>
-            )}
+            <div hidden={tab !== "score"}>
+              <SampleScorecard />
+            </div>
 
             {tab === "debate" && (
               <div className="pub-tab-panel pub-debate-grid">
@@ -267,7 +224,7 @@ export function LandingView({
 
             {tab === "triggers" && (
               <div className="pub-tab-panel">
-                <span className="pub-arg-label">Conditions that would flip this recommendation</span>
+                <span className="pub-arg-label">When the original recommendation would change</span>
                 <p className="pub-trigger-text">{sampleTriggers}</p>
               </div>
             )}
@@ -329,26 +286,21 @@ export function LandingView({
         </section>
       </main>
 
-      <footer className="pub-footer">
-        <span>Counterpoint — The Art of Better Decisions</span>
-        <span>Private context is never searched · Export or delete your data anytime</span>
-      </footer>
-
-      {overlayOpen && (
-        <div
-          className="pub-overlay"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="pub-overlay-title"
-          onClick={() => setOverlayOpen(false)}
-        >
-          <div className="pub-overlay-card" onClick={(e) => e.stopPropagation()}>
+      <dialog
+        ref={overlay}
+        className="pub-overlay"
+        aria-labelledby="pub-overlay-title"
+        onClick={event => {
+          if (event.target === event.currentTarget) overlay.current?.close();
+        }}
+      >
+          <div className="pub-overlay-card">
             <div className="pub-overlay-head">
               <div>
                 <span className="pub-label">Stage 3 → 4 · Advocacy vs. Opposition</span>
                 <h2 id="pub-overlay-title">How Counterpoint Weighs a Decision</h2>
               </div>
-              <button type="button" className="pub-btn pub-btn-ghost" onClick={() => setOverlayOpen(false)}>
+              <button type="button" className="pub-btn pub-btn-ghost" onClick={() => overlay.current?.close()}>
                 Close
               </button>
             </div>
@@ -375,8 +327,7 @@ export function LandingView({
               </button>
             </div>
           </div>
-        </div>
-      )}
+      </dialog>
     </div>
   );
 }

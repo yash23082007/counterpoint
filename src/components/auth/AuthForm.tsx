@@ -1,114 +1,145 @@
 import { useState } from "react";
 import type { FormEvent } from "react";
-import { useAuth } from "../../hooks/useAuth";
+import type { AuthPage } from "../../hooks/usePage";
+import { apiRequest } from "../../lib/api";
 
-interface AuthFormProps {
-  mode: "login" | "signup";
+export interface AuthFormProps {
+  page: AuthPage;
+  navigate: (page: AuthPage, replace?: boolean) => void;
+  authenticate: (email: string, password: string) => Promise<void>;
+  onReset: () => void;
 }
 
-export function AuthForm({ mode }: AuthFormProps) {
-  const { login, signup } = useAuth();
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [confirmPassword, setConfirmPassword] = useState("");
-  const [showPassword, setShowPassword] = useState(false);
-  const [error, setError] = useState("");
-  const [loading, setLoading] = useState(false);
+const labels = {
+  "/sign-in": "Sign in",
+  "/create-account": "Create account",
+  "/forgot-password": "Send reset link",
+  "/reset-password": "Reset password",
+};
 
-  const handleSubmit = async (e: FormEvent) => {
-    e.preventDefault();
-    setError("");
-
-    if (mode === "signup" && password !== confirmPassword) {
-      setError("Passwords do not match.");
-      return;
-    }
-
-    if (mode === "signup" && password.length < 12) {
-      setError("Password must be at least 12 characters.");
-      return;
-    }
-
-    setLoading(true);
-    try {
-      if (mode === "login") {
-        await login(email, password);
-      } else {
-        await signup(email, password);
-      }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "An error occurred.");
-    } finally {
-      setLoading(false);
-    }
-  };
-
+function PasswordField({ label, name, newPassword }: {
+  label: string;
+  name: string;
+  newPassword: boolean;
+}) {
+  const [visible, setVisible] = useState(false);
+  const hint = newPassword && name === "password";
   return (
-    <form id="auth-form" onSubmit={handleSubmit}>
-      <label htmlFor="auth-email">Email address</label>
-      <input
-        id="auth-email"
-        name="email"
-        type="email"
-        autoComplete="email"
-        required
-        maxLength={254}
-        placeholder="you@example.com"
-        value={email}
-        onChange={(e) => setEmail(e.target.value)}
-      />
-      <label htmlFor="auth-password">Password</label>
+    <div className="auth-field">
+      <label htmlFor={`auth-${name}`}>{label}</label>
       <div className="auth-input-wrap">
         <input
-          id="auth-password"
-          name="password"
-          type={showPassword ? "text" : "password"}
-          autoComplete={mode === "login" ? "current-password" : "new-password"}
+          id={`auth-${name}`}
+          name={name}
+          type={visible ? "text" : "password"}
+          autoComplete={newPassword ? "new-password" : "current-password"}
           required
-          minLength={mode === "signup" ? 12 : 1}
+          minLength={newPassword ? 12 : 1}
           maxLength={128}
-          placeholder="Your password"
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
+          aria-describedby={hint ? "password-hint" : undefined}
         />
         <button
           type="button"
-          id="toggle-password"
           className="password-toggle"
-          aria-label={showPassword ? "Hide password" : "Show password"}
-          onClick={() => setShowPassword(!showPassword)}
+          aria-label={`${visible ? "Hide" : "Show"} ${name === "password" ? "password" : "confirmation password"}`}
+          onClick={() => setVisible(!visible)}
         >
-          {showPassword ? "Hide" : "Show"}
+          {visible ? "Hide" : "Show"}
         </button>
       </div>
-      {mode === "signup" && (
-        <div id="confirm-password-field" className="auth-conditional">
-          <label htmlFor="auth-confirm-password">Confirm password</label>
-          <div className="auth-input-wrap">
-            <input
-              id="auth-confirm-password"
-              name="confirm-password"
-              type={showPassword ? "text" : "password"}
-              autoComplete="new-password"
-              maxLength={128}
-              placeholder="Enter your password again"
-              value={confirmPassword}
-              onChange={(e) => setConfirmPassword(e.target.value)}
-            />
-          </div>
-        </div>
+      {hint && <small id="password-hint">Use 12–128 characters.</small>}
+    </div>
+  );
+}
+
+export function AuthForm({ page, navigate, authenticate, onReset }: AuthFormProps) {
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [sent, setSent] = useState(false);
+  const forgot = page === "/forgot-password";
+  const reset = page === "/reset-password";
+  const newPassword = reset || page === "/create-account";
+  const token = reset ? new URLSearchParams(location.hash.slice(1)).get("token") : null;
+  const missingToken = reset && !token?.match(/^[\w-]{43}$/);
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (loading) return;
+    const form = event.currentTarget;
+    const fields = new FormData(form);
+    const email = String(fields.get("email") ?? "").trim();
+    const password = String(fields.get("password") ?? "");
+    function invalid(name: string, message: string) {
+      setError(message);
+      form.querySelector<HTMLInputElement>(`[name="${name}"]`)?.focus();
+    }
+    if (!reset && (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || form.querySelector("input[type=email]:invalid"))) {
+      return invalid("email", "Enter a valid email address.");
+    }
+    if (!forgot && !password) return invalid("password", "Enter your password.");
+    if (newPassword && password.length < 12) {
+      return invalid("password", "Use at least 12 characters for your password.");
+    }
+    if (newPassword && password !== fields.get("confirm-password")) {
+      return invalid("confirm-password", "Passwords do not match.");
+    }
+
+    setError("");
+    setLoading(true);
+    try {
+      if (forgot) {
+        await apiRequest("/api/auth/forgot-password", {
+          method: "POST", body: JSON.stringify({ email }),
+        });
+        setSent(true);
+      } else if (reset) {
+        await apiRequest("/api/auth/reset-password", {
+          method: "POST", body: JSON.stringify({ token, password }),
+        });
+        onReset();
+      } else {
+        await authenticate(email, password);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Please try again.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <form id="auth-form" noValidate onSubmit={handleSubmit} onInput={() => setError("")}>
+      {forgot && <h2>Forgot password?</h2>}
+      {reset && <h2>Choose a new password</h2>}
+      {sent ? (
+        <p role="status">If an account matches that address, a reset link will arrive by email. It expires in 30 minutes. Check your spam folder too.</p>
+      ) : missingToken ? (
+        <p role="alert">This reset link is incomplete or invalid.</p>
+      ) : (
+        <>
+          {!reset && (
+            <div className="auth-field">
+              <label htmlFor="auth-email">Email address</label>
+              <input id="auth-email" name="email" type="email" autoComplete="email"
+                required maxLength={254} placeholder="you@example.com" />
+            </div>
+          )}
+          {!forgot && <PasswordField label={reset ? "New password" : "Password"} name="password" newPassword={newPassword} />}
+          {newPassword && <PasswordField label="Confirm password" name="confirm-password" newPassword />}
+          {page === "/sign-in" && (
+            <button type="button" className="pub-link" onClick={() => navigate("/forgot-password")}>
+              Forgot password?
+            </button>
+          )}
+          {error && <div className="auth-error" role="alert">{error}</div>}
+          <button className="start-button auth-submit" type="submit" disabled={loading}>
+            <span className="button-copy">{loading ? "Please wait..." : labels[page]}</span>
+            <span className="button-arrow" aria-hidden="true">→</span>
+          </button>
+        </>
       )}
-      {error && (
-        <div className="auth-error" id="auth-error" role="alert">
-          {error}
-        </div>
-      )}
-      <button className="start-button auth-submit" type="submit" disabled={loading}>
-        <span className="button-copy" id="auth-submit-label">
-          {loading ? "Please wait..." : mode === "login" ? "Sign in" : "Create account"}
-        </span>
-        <span className="button-arrow">→</span>
-      </button>
+      {reset && <button type="button" className="pub-link" onClick={() => navigate("/forgot-password", true)}>Request a new link</button>}
+      {(forgot || reset) && <button type="button" className="pub-link" onClick={() => navigate("/sign-in", true)}>Back to sign in</button>}
     </form>
   );
 }

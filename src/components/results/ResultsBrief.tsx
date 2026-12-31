@@ -123,7 +123,7 @@ export function ResultsBrief({ decision: initialDecision }: ResultsBriefProps) {
                   className="verdict-copy"
                 />
                 {decision.image_name && (
-                  <small>Analyzed: {decision.image_name}</small>
+                  <small>Analysed: {decision.image_name}</small>
                 )}
               </div>
             </div>

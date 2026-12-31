@@ -82,7 +82,7 @@ export function WorkspaceOverview({
           <h1>
             Structured debate.
             <br />
-            <em>Calibrated judgment.</em>
+            <em>Calibrated judgement.</em>
           </h1>
           <p>
             Track saved briefs, review upcoming revisits, and launch a new

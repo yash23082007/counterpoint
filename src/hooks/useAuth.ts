@@ -6,16 +6,15 @@ export function useAuth() {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
 
-  const checkAuth = async () => {
-    try {
-      const data = await apiRequest<{ user: User | null }>("/api/auth/me");
-      setUser(data.user);
-    } catch {
-      setUser(null);
-    } finally {
-      setLoading(false);
-    }
-  };
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    apiRequest<{ user: User | null }>("/api/auth/me", { signal })
+      .then(data => { if (!signal.aborted) setUser(data.user); })
+      .catch(() => { if (!signal.aborted) setUser(null); })
+      .finally(() => { if (!signal.aborted) setLoading(false); });
+    return () => controller.abort();
+  }, []);
 
   const login = async (email: string, password: string) => {
     const data = await apiRequest<{ user: User }>("/api/auth/login", {
@@ -38,9 +37,5 @@ export function useAuth() {
     setUser(null);
   };
 
-  useEffect(() => {
-    checkAuth();
-  }, []);
-
-  return { user, loading, login, signup, logout, checkAuth };
+  return { user, loading, login, signup, logout, clearUser: () => setUser(null) };
 }

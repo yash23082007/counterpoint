@@ -233,7 +233,7 @@ export function AccountView({ user, onDeleted }: AccountViewProps) {
           <span className="argument-label">PRIVACY &amp; DATA EXPORT</span>
           <p className="account-desc">
             Personal context is excluded from web search. Attached images are
-            analyzed once and discarded.
+            analysed once and discarded.
           </p>
           <div className="dialog-actions">
             <button

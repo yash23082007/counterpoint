@@ -1,28 +1,26 @@
-import { useState } from "react";
 import authImage from "../../assets/auth-side.png";
 import { ThemeToggle } from "../common/ThemeToggle";
 import { FulcrumLogo } from "../landing/LandingView";
-import { AuthForm } from "./AuthForm";
+import { AuthForm, type AuthFormProps } from "./AuthForm";
 import "../../styles/public.css";
 
-interface AuthViewProps {
-  onBack?: () => void;
-  onExploreSample?: () => void;
+interface AuthViewProps extends AuthFormProps {
+  onBack: () => void;
+  onExploreSample: () => void;
+  passwordUpdated: boolean;
 }
 
-export function AuthView({ onBack, onExploreSample }: AuthViewProps) {
-  const [mode, setMode] = useState<"login" | "signup">("login");
+export function AuthView({ onBack, onExploreSample, passwordUpdated, ...form }: AuthViewProps) {
+  const { page, navigate } = form;
 
   return (
     <div className="pub-shell pub-auth">
       <header className="pub-header">
         <FulcrumLogo onClick={onBack} />
         <div className="pub-header-actions">
-          {onExploreSample && (
-            <button type="button" className="pub-link" onClick={onExploreSample}>
-              Explore sample brief
-            </button>
-          )}
+          <button type="button" className="pub-link" onClick={onExploreSample}>
+            Explore sample brief
+          </button>
           <ThemeToggle className="pub-theme" />
         </div>
       </header>
@@ -48,28 +46,30 @@ export function AuthView({ onBack, onExploreSample }: AuthViewProps) {
         </section>
 
         <section className="pub-auth-card-wrap">
+          <button type="button" className="pub-link pub-back" onClick={onBack}>
+            ← Back to overview
+          </button>
           <div className="pub-card pub-auth-card">
-            <div className="pub-auth-tabs" role="tablist" aria-label="Authentication mode">
-              <button
-                type="button"
-                role="tab"
-                aria-selected={mode === "login"}
-                className={mode === "login" ? "is-active" : ""}
-                onClick={() => setMode("login")}
-              >
-                Sign in
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={mode === "signup"}
-                className={mode === "signup" ? "is-active" : ""}
-                onClick={() => setMode("signup")}
-              >
-                Create account
-              </button>
-            </div>
-            <AuthForm mode={mode} />
+            {(page === "/sign-in" || page === "/create-account") && (
+              <div className="pub-auth-tabs" role="tablist" aria-label="Authentication mode">
+                {(["/sign-in", "/create-account"] as const).map((path) => (
+                  <button
+                    key={path}
+                    type="button"
+                    role="tab"
+                    aria-selected={page === path}
+                    className={page === path ? "is-active" : ""}
+                    onClick={() => navigate(path)}
+                  >
+                    {path === "/sign-in" ? "Sign in" : "Create account"}
+                  </button>
+                ))}
+              </div>
+            )}
+            {passwordUpdated && page === "/sign-in" && (
+              <p role="status" className="pub-auth-note">Password updated. Sign in with your new password.</p>
+            )}
+            <AuthForm key={page} {...form} />
             <p className="pub-auth-note">
               Sessions use HttpOnly expiring cookies. Passwords can be updated
               inside Account settings.

@@ -1,4 +1,6 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { usePage } from "./hooks/usePage";
+import { InfoView, SiteFooter } from "./components/common/SiteInfo";
 import { Menu } from "lucide-react";
 import { useAuth } from "./hooks/useAuth";
 import { useCriteria } from "./hooks/useCriteria";
@@ -28,17 +30,24 @@ type AppView =
   | "account"
   | "analyzing"
   | "results";
-type PublicView = "landing" | "sample" | "auth";
 
 export function App() {
-  const { user, loading, logout } = useAuth();
+  const { user, loading, login, signup, logout, clearUser } = useAuth();
+  const { page, navigate } = usePage(loading);
+  const [passwordUpdated, setPasswordUpdated] = useState(false);
   const { criteria } = useCriteria(user);
   const { stages, error, isStreaming, startStream, cancelStream } =
     useWorkflowStream();
   const [view, setView] = useState<AppView>("overview");
-  const [publicView, setPublicView] = useState<PublicView>("landing");
   const [currentResult, setCurrentResult] = useState<Decision | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
+
+  useEffect(() => {
+    if (page !== "/sign-in") setPasswordUpdated(false);
+    if (user && (page === "/sign-in" || page === "/create-account")) {
+      navigate("/", true);
+    }
+  }, [page, user]);
 
   const activeSection: NavSection =
     view === "overview" ||
@@ -101,30 +110,63 @@ export function App() {
     );
   }
 
-  if (!user) {
-    if (publicView === "sample") {
-      return (
-        <SampleBriefView
-          onBack={() => setPublicView("landing")}
-          onStartDecision={() => setPublicView("auth")}
-          onSignIn={() => setPublicView("auth")}
-        />
-      );
-    }
-    if (publicView === "auth") {
-      return (
-        <AuthView
-          onBack={() => setPublicView("landing")}
-          onExploreSample={() => setPublicView("sample")}
-        />
-      );
-    }
+  const back = () => navigate("/");
+  const explore = () => navigate("/sample");
+  const signIn = () => navigate(user ? "/" : "/sign-in");
+  const start = () => {
+    if (user) handleNewDecision();
+    navigate(user ? "/" : "/create-account");
+  };
+  const footer = <SiteFooter navigate={navigate} />;
+  if (page === "/terms" || page === "/privacy" || page === "/contact") {
     return (
-      <LandingView
-        onSignIn={() => setPublicView("auth")}
-        onStartDecision={() => setPublicView("auth")}
-        onExploreSample={() => setPublicView("sample")}
-      />
+      <>
+        <InfoView page={page} onBack={back} />
+        {footer}
+      </>
+    );
+  }
+  if (page === "/sample") {
+    return (
+      <>
+        <SampleBriefView onBack={back} onStartDecision={start} onSignIn={signIn} signedIn={!!user} />
+        {footer}
+      </>
+    );
+  }
+  if (page === "/reset-password" || page === "/forgot-password" || (!user && page !== "/")) {
+    return (
+      <>
+        <AuthView
+          page={page}
+          navigate={navigate}
+          onBack={back}
+          onExploreSample={explore}
+          passwordUpdated={passwordUpdated}
+          onReset={() => {
+            clearUser();
+            setView("overview");
+            setCurrentResult(null);
+            setPasswordUpdated(true);
+            navigate("/sign-in", true);
+          }}
+          authenticate={async (email, password) => {
+            await (page === "/create-account" ? signup : login)(email, password);
+            setCurrentResult(null);
+            setView(page === "/create-account" ? "form" : "overview");
+            navigate("/", true);
+          }}
+        />
+        {footer}
+      </>
+    );
+  }
+  if (!user) {
+    return (
+      <>
+        <LandingView onSignIn={signIn} onStartDecision={start} onExploreSample={explore} />
+        {footer}
+      </>
     );
   }
 
@@ -140,7 +182,7 @@ export function App() {
             : view === "form"
               ? "New decision"
               : view === "analyzing"
-                ? "Analyzing..."
+                ? "Analysing..."
                 : "Results";
 
   return (
@@ -258,6 +300,7 @@ export function App() {
         {view === "results" && currentResult && (
           <ResultsBrief decision={currentResult} />
         )}
+        {footer}
       </main>
 
       <MobileNav

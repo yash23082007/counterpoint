@@ -1,3 +1,4 @@
+import { Moon, Sun } from "lucide-react";
 import { useTheme } from "../../hooks/useTheme";
 
 interface ThemeToggleProps {
@@ -6,6 +7,7 @@ interface ThemeToggleProps {
 
 export function ThemeToggle({ className = "" }: ThemeToggleProps) {
   const { theme, toggleTheme } = useTheme();
+  const Icon = theme === "dark" ? Sun : Moon;
 
   return (
     <button
@@ -15,7 +17,8 @@ export function ThemeToggle({ className = "" }: ThemeToggleProps) {
       aria-label={`Switch to ${theme === "dark" ? "light" : "dark"} theme`}
       title={`Switch to ${theme === "dark" ? "light" : "dark"} theme`}
     >
-      {theme === "dark" ? "☼ Light" : "☾ Dark"}
+      <Icon size={14} aria-hidden="true" />
+      {theme === "dark" ? "Light" : "Dark"}
     </button>
   );
 }
